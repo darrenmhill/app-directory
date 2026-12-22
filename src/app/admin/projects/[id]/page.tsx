@@ -116,6 +116,15 @@ export default function AdminProjectEditPage() {
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
+        <ScreenshotInput
+          projectId={project.id}
+          projectName={project.githubName}
+          screenshotUrl={savedScreenshotUrl}
+          hasScreenshot={project.hasScreenshot}
+          screenshotManual={project.screenshotManual}
+          onChange={(state) => setProject((prev) => prev && { ...prev, ...state })}
+        />
+
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Display Name
@@ -191,7 +200,7 @@ export default function AdminProjectEditPage() {
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
           />
           <p className="mt-1 text-xs text-gray-500">
-            If set, the screenshot is always captured from here. Leave blank to add your own image below, or to capture from the production URL.
+            If set, the screenshot is always captured from here. Leave blank to add your own image above, or to capture from the production URL.
           </p>
         </div>
 
@@ -230,15 +239,6 @@ export default function AdminProjectEditPage() {
             </span>
           </label>
         </div>
-
-        <ScreenshotInput
-          projectId={project.id}
-          projectName={project.githubName}
-          screenshotUrl={savedScreenshotUrl}
-          hasScreenshot={project.hasScreenshot}
-          screenshotManual={project.screenshotManual}
-          onChange={(state) => setProject((prev) => prev && { ...prev, ...state })}
-        />
 
         <div className="flex flex-wrap items-center gap-3 md:gap-4 pt-4 border-t border-gray-200">
           <button

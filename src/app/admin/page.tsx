@@ -17,6 +17,23 @@ interface Project {
   hasScreenshot: boolean;
 }
 
+/** Goes to the edit page, which starts with the screenshot box. */
+function ScreenshotLink({ project }: { project: Project }) {
+  return (
+    <Link
+      href={`/admin/projects/${project.id}`}
+      className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-800"
+    >
+      <span
+        className={`inline-block w-2 h-2 rounded-full ${
+          project.hasScreenshot ? "bg-green-500" : "bg-gray-300"
+        }`}
+      />
+      {project.hasScreenshot ? "Change image" : "Add image"}
+    </Link>
+  );
+}
+
 export default function AdminPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,14 +109,7 @@ export default function AdminPage() {
             <div className="flex items-center gap-4 text-sm text-gray-600">
               {project.language && <span>{project.language}</span>}
               {project.stars > 0 && <span>{project.stars} stars</span>}
-              <span className="flex items-center gap-1">
-                <span
-                  className={`inline-block w-2 h-2 rounded-full ${
-                    project.hasScreenshot ? "bg-green-500" : "bg-gray-300"
-                  }`}
-                />
-                Img
-              </span>
+              <ScreenshotLink project={project} />
               <span className="flex items-center gap-1">
                 <span
                   className={`inline-block w-2 h-2 rounded-full ${
@@ -172,11 +182,7 @@ export default function AdminPage() {
                   {project.stars}
                 </td>
                 <td className="px-4 py-3 text-center">
-                  <span
-                    className={`inline-block w-2 h-2 rounded-full ${
-                      project.hasScreenshot ? "bg-green-500" : "bg-gray-300"
-                    }`}
-                  />
+                  <ScreenshotLink project={project} />
                 </td>
                 <td className="px-4 py-3 text-center">
                   <span
