@@ -47,6 +47,7 @@ npx prisma db push   # Push schema changes to database
 
 ### Contact form
 - `/contact` posts to `/api/contact`, which emails `CONTACT_EMAIL` through SMTP. The visitor's address goes in Reply-To, because the mail server's domains reject mail with a forged From
+- Each message is saved (`ContactMessage`) before it is emailed, and listed at `/admin/messages`, where it can be deleted. The visitor only sees an error if both fail
 - Limits: 5 messages an hour per visitor and 50 in total, plus a hidden field that catches bots
 
 ### Key Routes
@@ -55,6 +56,7 @@ npx prisma db push   # Push schema changes to database
 | `/` | Public project grid (server component) |
 | `/contact` | Contact form |
 | `/admin` | Project management table |
+| `/admin/messages` | Messages from the contact form |
 | `/admin/projects/[id]` | Edit project details + add a screenshot |
 | `/api/admin/sync` | Trigger GitHub repo sync |
 

@@ -53,6 +53,12 @@ export default function AdminLayout({
             >
               View Site
             </Link>
+            <Link
+              href="/admin/messages"
+              className="text-sm text-white/60 hover:text-accent transition-colors"
+            >
+              Messages
+            </Link>
           </div>
           <div className="flex flex-wrap items-center gap-2 md:gap-3">
             <button
