@@ -8,22 +8,24 @@ datasource db {
 }
 
 model Project {
-  id             String   @id @default(cuid())
-  githubName     String   @unique
-  displayName    String?
-  githubUrl      String
-  shortDesc      String   @default("")
-  longDesc       String   @default("")
-  productionUrl  String?
-  isExcluded     Boolean  @default(false)
-  displayOrder   Int      @default(0)
-  language       String?
-  stars          Int      @default(0)
-  isPrivate      Boolean  @default(false)
-  screenshotUrl  String?
-  screenshotData Bytes?
-  screenshotMime String?
-  lastGithubSync DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String    @id @default(cuid())
+  githubName       String    @unique
+  displayName      String?
+  githubUrl        String
+  shortDesc        String    @default("")
+  longDesc         String    @default("")
+  productionUrl    String?
+  isExcluded       Boolean   @default(false)
+  displayOrder     Int       @default(0)
+  language         String?
+  stars            Int       @default(0)
+  isPrivate        Boolean   @default(false)
+  screenshotUrl    String?
+  screenshotData   Bytes?
+  screenshotMime   String?
+  // True when the admin added the image, so automatic capture leaves it alone
+  screenshotManual Boolean   @default(false)
+  lastGithubSync   DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 }

@@ -18,6 +18,7 @@ App Directory is a personal portfolio website that auto-fetches GitHub repos fro
 npm run dev          # Start dev server (http://localhost:3000)
 npm run build        # Production build
 npm run lint         # ESLint
+npm test             # Unit tests (src/lib/__tests__)
 npx prisma generate  # Regenerate Prisma client after schema changes
 npx prisma db push   # Push schema changes to database
 ```
@@ -38,14 +39,16 @@ npx prisma db push   # Push schema changes to database
 ### Screenshots
 - Stored as binary (`Bytes`) in PostgreSQL to survive Railway's ephemeral filesystem
 - Served via `/api/screenshots/[id]` with cache headers
-- Upload limit: 5MB, PNG/JPEG/WebP only
+- Source order (`src/lib/screenshot-source.ts`): Screenshot URL, then the admin's own image (`screenshotManual`), then the production URL. Automatic capture never replaces the admin's image, and uploads are refused (409) while a Screenshot URL is set
+- The edit page (`src/components/screenshot-input.tsx`) takes a pasted, dropped or chosen image and saves it immediately
+- Upload limit: 5MB, PNG/JPEG/WebP only. The browser re-encodes bigger images and other formats as JPEG first
 
 ### Key Routes
 | Route | Purpose |
 |-------|---------|
 | `/` | Public project grid (server component) |
 | `/admin` | Project management table |
-| `/admin/projects/[id]` | Edit project details + upload screenshot |
+| `/admin/projects/[id]` | Edit project details + add a screenshot |
 | `/api/admin/sync` | Trigger GitHub repo sync |
 
 ### App marketing sites
@@ -74,3 +77,4 @@ npx prisma db push   # Push schema changes to database
 - Generated client lives in `src/generated/prisma/` (gitignored)
 - Import from `@/generated/prisma/client`, not `@prisma/client`
 - After schema changes: `npx prisma generate && npx prisma db push`
+- Deploys don't update the live database. Run `prisma db push` against it before releasing a schema change, or GitHub sync and the admin pages will fail while the health check still passes

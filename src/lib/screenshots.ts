@@ -1,7 +1,15 @@
 import { prisma } from "./prisma";
+import { captureUrl, type ScreenshotSettings } from "./screenshot-source";
 import { isValidPublicUrl } from "./url-validation";
 
 const TIMEOUT = 15000; // 15s per screenshot
+
+const captureSelect = {
+  id: true,
+  productionUrl: true,
+  screenshotUrl: true,
+  screenshotManual: true,
+} as const;
 
 /**
  * Fetches a screenshot of a URL using Microlink and stores it in the database.
@@ -29,13 +37,26 @@ export async function captureScreenshot(projectId: string, url: string): Promise
       return false;
     }
 
-    await prisma.project.update({
-      where: { id: projectId },
+    // A capture takes several seconds. Only store it if this URL is still the
+    // one to use, so it can't replace an image the admin added in the meantime.
+    const { count } = await prisma.project.updateMany({
+      where: {
+        id: projectId,
+        OR: [
+          { screenshotUrl: url },
+          { screenshotUrl: null, screenshotManual: false, productionUrl: url },
+        ],
+      },
       data: {
         screenshotData: buffer,
         screenshotMime: contentType.split(";")[0],
+        screenshotManual: false,
       },
     });
+    if (count === 0) {
+      console.log(`[SCREENSHOT] Discarded for ${projectId}: settings changed during capture`);
+      return false;
+    }
 
     console.log(`[SCREENSHOT] Captured for ${projectId} (${buffer.length}b)`);
     return true;
@@ -46,40 +67,36 @@ export async function captureScreenshot(projectId: string, url: string): Promise
 }
 
 /**
- * Captures screenshots for all projects that have a production URL
+ * Captures screenshots for all projects that have a URL to capture
  * but no screenshot yet. Runs in parallel.
  */
 export async function captureAllMissingScreenshots(): Promise<number> {
   const projects = await prisma.project.findMany({
-    where: {
-      productionUrl: { not: null },
-      screenshotData: null,
-    },
-    select: { id: true, productionUrl: true, screenshotUrl: true },
+    where: { screenshotData: null },
+    select: captureSelect,
   });
 
   return captureMany(projects);
 }
 
 /**
- * Re-captures screenshots for ALL projects that have a production URL.
- * Runs in parallel.
+ * Re-captures screenshots for ALL projects that have a URL to capture,
+ * leaving images the admin added alone. Runs in parallel.
  */
 export async function recaptureAllScreenshots(): Promise<number> {
   const projects = await prisma.project.findMany({
-    where: { productionUrl: { not: null } },
-    select: { id: true, productionUrl: true, screenshotUrl: true },
+    select: captureSelect,
   });
 
   return captureMany(projects);
 }
 
 async function captureMany(
-  projects: { id: string; productionUrl: string | null; screenshotUrl: string | null }[]
+  projects: ({ id: string } & ScreenshotSettings)[]
 ): Promise<number> {
   const results = await Promise.allSettled(
     projects.map((p) => {
-      const url = p.screenshotUrl || p.productionUrl;
+      const url = captureUrl(p);
       return url ? captureScreenshot(p.id, url) : Promise.resolve(false);
     })
   );

@@ -1,26 +1,7 @@
 import { verifyAdmin } from "@/lib/auth";
+import { detectImageType, MAX_IMAGE_BYTES } from "@/lib/image-upload";
 import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
-
-const MAX_SIZE = 5 * 1024 * 1024; // 5MB
-
-// Magic byte signatures for allowed image types
-const MAGIC_BYTES: Record<string, number[][]> = {
-  "image/png": [[0x89, 0x50, 0x4e, 0x47]],
-  "image/jpeg": [[0xff, 0xd8, 0xff]],
-  "image/webp": [[0x52, 0x49, 0x46, 0x46]], // RIFF header
-};
-
-function detectMimeType(buffer: Buffer): string | null {
-  for (const [mime, signatures] of Object.entries(MAGIC_BYTES)) {
-    for (const sig of signatures) {
-      if (sig.every((byte, i) => buffer[i] === byte)) {
-        return mime;
-      }
-    }
-  }
-  return null;
-}
 
 export async function POST(
   request: NextRequest,
@@ -31,14 +12,19 @@ export async function POST(
   }
 
   const { id } = await params;
-  const formData = await request.formData();
-  const file = formData.get("screenshot") as File | null;
 
-  if (!file) {
+  let file: FormDataEntryValue | null;
+  try {
+    file = (await request.formData()).get("screenshot");
+  } catch {
+    return NextResponse.json({ error: "Invalid upload" }, { status: 400 });
+  }
+
+  if (!(file instanceof File)) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
 
-  if (file.size > MAX_SIZE) {
+  if (file.size > MAX_IMAGE_BYTES) {
     return NextResponse.json(
       { error: "File too large. Max 5MB" },
       { status: 400 }
@@ -48,7 +34,7 @@ export async function POST(
   const buffer = Buffer.from(await file.arrayBuffer());
 
   // Validate actual file content, not client-provided MIME type
-  const detectedMime = detectMimeType(buffer);
+  const detectedMime = detectImageType(buffer);
   if (!detectedMime) {
     return NextResponse.json(
       { error: "Invalid file type. Allowed: PNG, JPEG, WebP" },
@@ -56,13 +42,25 @@ export async function POST(
     );
   }
 
-  await prisma.project.update({
-    where: { id },
+  // A screenshot URL takes priority, so the next capture would replace this image
+  const { count } = await prisma.project.updateMany({
+    where: { id, screenshotUrl: null },
     data: {
       screenshotData: buffer,
       screenshotMime: detectedMime,
+      screenshotManual: true,
     },
   });
+
+  if (count === 0) {
+    const exists = await prisma.project.count({ where: { id } });
+    return exists
+      ? NextResponse.json(
+          { error: "This project uses a screenshot URL. Clear it to add your own image." },
+          { status: 409 }
+        )
+      : NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
   return NextResponse.json({ ok: true });
 }
@@ -77,13 +75,18 @@ export async function DELETE(
 
   const { id } = await params;
 
-  await prisma.project.update({
+  const { count } = await prisma.project.updateMany({
     where: { id },
     data: {
       screenshotData: null,
       screenshotMime: null,
+      screenshotManual: false,
     },
   });
+
+  if (count === 0) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
   return NextResponse.json({ ok: true });
 }
