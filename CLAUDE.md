@@ -45,10 +45,15 @@ npx prisma db push   # Push schema changes to database
 - The edit page (`src/components/screenshot-input.tsx`) takes a pasted, dropped or chosen image and saves it immediately
 - Upload limit: 5MB, PNG/JPEG/WebP only. The browser re-encodes bigger images and other formats as JPEG first
 
+### Contact form
+- `/contact` posts to `/api/contact`, which emails `CONTACT_EMAIL` through SMTP. The visitor's address goes in Reply-To, because the mail server's domains reject mail with a forged From
+- Limits: 5 messages an hour per visitor and 50 in total, plus a hidden field that catches bots
+
 ### Key Routes
 | Route | Purpose |
 |-------|---------|
 | `/` | Public project grid (server component) |
+| `/contact` | Contact form |
 | `/admin` | Project management table |
 | `/admin/projects/[id]` | Edit project details + add a screenshot |
 | `/api/admin/sync` | Trigger GitHub repo sync |
@@ -67,7 +72,12 @@ npx prisma db push   # Push schema changes to database
 | Variable | Required | Purpose |
 |----------|----------|---------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `ADMIN_USERNAME` | Yes | Admin panel user name |
 | `ADMIN_PASSWORD` | Yes | Admin panel password |
+| `COOKIE_SECRET` | Yes | Signs admin sessions. Changing it logs everyone out |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | For the contact form | Mailbox the form sends from |
+| `SMTP_PORT` | No | Default 587 (STARTTLS); 465 uses TLS from the start |
+| `CONTACT_EMAIL` | For the contact form | Where messages go |
 | `GITHUB_TOKEN` | No | GitHub API token (higher rate limits, private repo access) |
 | `NEXT_PUBLIC_SITE_TITLE` | No | Site heading (default: "App Directory") |
 | `NEXT_PUBLIC_SITE_DESCRIPTION` | No | Meta/OG description for SEO |

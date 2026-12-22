@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { syncIfStale } from "@/lib/github-sync";
@@ -113,6 +114,12 @@ export default async function HomePage() {
               A collection of projects and applications
             </p>
           </div>
+          <Link
+            href="/contact"
+            className="sm:ml-auto px-5 py-2.5 bg-accent text-primary font-medium rounded-lg hover:bg-accent-hover transition-colors"
+          >
+            Get in touch
+          </Link>
         </div>
       </header>
 

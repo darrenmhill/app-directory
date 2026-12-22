@@ -25,6 +25,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 1,
     },
+    {
+      url: `${origin}/contact`,
+      changeFrequency: "yearly",
+      priority: 0.5,
+    },
     ...countsharpPages(origin),
     ...realmquest2Pages(origin),
   ];
