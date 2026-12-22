@@ -76,7 +76,9 @@ export default async function HomePage() {
             ...(project.language
               ? { programmingLanguage: project.language }
               : {}),
-            url: project.productionUrl || project.githubUrl,
+            ...(project.productionUrl || !project.isPrivate
+              ? { url: project.productionUrl || project.githubUrl }
+              : {}),
             ...(project.screenshotMime && siteUrl
               ? {
                   image: `${siteUrl}/api/screenshots/${project.id}?v=${project.updatedAt.getTime()}`,

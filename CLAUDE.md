@@ -28,11 +28,13 @@ npx prisma db push   # Push schema changes to database
 ### Data Flow
 - GitHub API → `src/lib/github.ts` (fetch + 5min cache) → `src/lib/github-sync.ts` (upsert to DB)
 - Sync runs on-demand (admin button) or auto if stale (>1 hour) on public page load
+- New private repos start hidden (`isExcluded`) until shown in the admin panel
 - Sync only updates GitHub-sourced fields (`stars`, `language`, `githubUrl`), never overwrites admin-edited fields
 
 ### Auth
 - Simple password auth via `ADMIN_PASSWORD` env var
-- HMAC-signed HttpOnly cookie (`admin_session`)
+- HMAC-signed HttpOnly cookie (`admin_session`), valid for 24 hours and ended by logging out (`src/lib/session-token.ts`)
+- Failed logins lock the address for 1 minute, doubling up to 30 (`src/lib/login-rate-limit.ts`)
 - `src/middleware.ts` protects `/admin/*` and `/api/admin/*` routes
 - Full cookie verification in `src/lib/auth.ts`
 

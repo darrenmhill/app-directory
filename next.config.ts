@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // next/image isn't used, so turn off its public /_next/image endpoint
+  images: { unoptimized: true },
   serverExternalPackages: ["@prisma/client"],
   // App marketing sites are static files in public/<app>/; serve them at clean URLs
   async rewrites() {

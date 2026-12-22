@@ -1,5 +1,10 @@
 import { cookies } from "next/headers";
-import { timingSafeEqual } from "crypto";
+import {
+  createSessionToken,
+  revokeSessionToken,
+  safeCompare,
+  verifySessionToken,
+} from "./session-token";
 
 const COOKIE_NAME = "admin_session";
 const COOKIE_MAX_AGE = 60 * 60 * 24; // 24 hours
@@ -8,38 +13,6 @@ function getSecret(): string {
   const secret = process.env.COOKIE_SECRET;
   if (!secret) throw new Error("COOKIE_SECRET environment variable is required");
   return secret;
-}
-
-function safeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
-}
-
-async function sign(value: string): Promise<string> {
-  const secret = getSecret();
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(value)
-  );
-  const sig = Buffer.from(signature).toString("hex");
-  return `${value}.${sig}`;
-}
-
-async function verify(token: string): Promise<boolean> {
-  const dotIndex = token.indexOf(".");
-  if (dotIndex === -1) return false;
-  const value = token.substring(0, dotIndex);
-  const expected = await sign(value);
-  return safeCompare(token, expected);
 }
 
 export async function login(username: string, password: string): Promise<boolean> {
@@ -62,7 +35,7 @@ export async function login(username: string, password: string): Promise<boolean
 
   if (!usernameMatch || !passwordMatch) return false;
 
-  const token = await sign("admin");
+  const token = createSessionToken(getSecret(), COOKIE_MAX_AGE * 1000);
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
@@ -78,10 +51,12 @@ export async function verifyAdmin(): Promise<boolean> {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (!token) return false;
-  return verify(token);
+  return verifySessionToken(token, getSecret());
 }
 
 export async function logout() {
   const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  if (token) revokeSessionToken(token, getSecret());
   cookieStore.delete(COOKIE_NAME);
 }

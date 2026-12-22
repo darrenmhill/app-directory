@@ -16,6 +16,7 @@ export async function GET() {
       id: true,
       githubName: true,
       githubUrl: true,
+      isPrivate: true,
       shortDesc: true,
       longDesc: true,
       productionUrl: true,
@@ -27,8 +28,9 @@ export async function GET() {
   });
 
   // Add hasScreenshot flag instead of sending binary data
-  const result = projects.map((p) => ({
+  const result = projects.map(({ isPrivate, ...p }) => ({
     ...p,
+    githubUrl: isPrivate ? null : p.githubUrl,
     hasScreenshot: !!p.screenshotMime,
   }));
 

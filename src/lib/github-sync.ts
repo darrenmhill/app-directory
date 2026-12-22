@@ -27,6 +27,8 @@ async function doSync() {
           language: repo.language,
           stars: repo.stargazers_count,
           isPrivate: repo.private,
+          // Private repos stay off the public site until the admin shows them
+          isExcluded: repo.private,
           productionUrl: repo.homepage || null,
           lastGithubSync: new Date(),
         },

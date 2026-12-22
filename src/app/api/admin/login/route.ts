@@ -1,85 +1,25 @@
 import { login } from "@/lib/auth";
+import { LoginRateLimit } from "@/lib/login-rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 
-// Rate limiting with exponential backoff
-const attempts = new Map<
-  string,
-  { count: number; lastAttempt: number; lockedUntil: number }
->();
-const MAX_ATTEMPTS = 5;
-const BASE_LOCKOUT_MS = 60 * 1000; // 1 minute base
-const MAX_LOCKOUT_MS = 30 * 60 * 1000; // 30 minutes max
+const rateLimit = new LoginRateLimit();
 
 function getClientIp(request: NextRequest): string {
-  // Only trust x-forwarded-for from Railway/reverse proxy
-  // Railway always sets this header
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
-
-function checkRateLimit(ip: string): { limited: boolean; retryAfter?: number } {
-  const record = attempts.get(ip);
-  if (!record) return { limited: false };
-
-  if (record.lockedUntil > Date.now()) {
-    return {
-      limited: true,
-      retryAfter: Math.ceil((record.lockedUntil - Date.now()) / 1000),
-    };
-  }
-
-  // Reset if lock has expired
-  if (record.count >= MAX_ATTEMPTS && record.lockedUntil <= Date.now()) {
-    attempts.delete(ip);
-    return { limited: false };
-  }
-
-  return { limited: false };
-}
-
-function recordFailedAttempt(ip: string) {
-  const record = attempts.get(ip);
-  const now = Date.now();
-
-  if (record) {
-    record.count++;
-    record.lastAttempt = now;
-
-    if (record.count >= MAX_ATTEMPTS) {
-      // Exponential backoff: 1min, 2min, 4min, 8min... up to 30min
-      const lockoutMs = Math.min(
-        BASE_LOCKOUT_MS * Math.pow(2, Math.floor(record.count / MAX_ATTEMPTS) - 1),
-        MAX_LOCKOUT_MS
-      );
-      record.lockedUntil = now + lockoutMs;
-      console.warn(
-        `[SECURITY] Login locked for IP ${ip} - ${record.count} failed attempts, locked for ${lockoutMs / 1000}s`
-      );
-    }
-  } else {
-    attempts.set(ip, { count: 1, lastAttempt: now, lockedUntil: 0 });
-  }
-
-  console.warn(`[SECURITY] Failed login attempt from IP ${ip}`);
-}
-
-function clearAttempts(ip: string) {
-  attempts.delete(ip);
+  // Railway sets X-Real-IP to the caller's address. X-Forwarded-For isn't used,
+  // because a caller can put any address at the start of it.
+  return request.headers.get("x-real-ip") || "unknown";
 }
 
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request);
 
-  const rateCheck = checkRateLimit(ip);
-  if (rateCheck.limited) {
+  const retryAfter = rateLimit.retryAfter(ip);
+  if (retryAfter > 0) {
     return NextResponse.json(
       { error: "Too many attempts. Please try again later." },
       {
         status: 429,
-        headers: { "Retry-After": String(rateCheck.retryAfter) },
+        headers: { "Retry-After": String(retryAfter) },
       }
     );
   }
@@ -104,10 +44,14 @@ export async function POST(request: NextRequest) {
 
   const success = await login(username, password);
   if (!success) {
-    recordFailedAttempt(ip);
+    rateLimit.recordFailure(ip);
+    const lockedFor = rateLimit.retryAfter(ip);
+    console.warn(
+      `[SECURITY] Failed login attempt from IP ${ip}${lockedFor ? `, locked for ${lockedFor}s` : ""}`
+    );
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  clearAttempts(ip);
+  rateLimit.clear(ip);
   return NextResponse.json({ ok: true });
 }
