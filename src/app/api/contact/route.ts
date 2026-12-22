@@ -1,14 +1,19 @@
-import { getClientIp } from "@/lib/client-ip";
+import { getClientKey } from "@/lib/client-ip";
 import { contactEmail, contactSchema, type ContactMessage } from "@/lib/contact";
 import { prisma } from "@/lib/prisma";
+import { readJson } from "@/lib/read-json";
 import { SlidingLimit } from "@/lib/sliding-limit";
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 
 const HOUR = 60 * 60 * 1000;
 const perVisitor = new SlidingLimit(5, HOUR);
-// Protects the mailbox if messages come from many addresses at once
-const everyone = new SlidingLimit(50, HOUR);
+// For messages coming from many addresses at once. Past the email limit they're
+// only saved, so a flood doesn't fill the inbox or lose anyone's message.
+const emails = new SlidingLimit(30, HOUR);
+const everyone = new SlidingLimit(100, HOUR);
+// Room for the longest message, even if every character is escaped
+const MAX_BODY_BYTES = 64 * 1024;
 
 async function sendEmail(message: ContactMessage) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, CONTACT_EMAIL } = process.env;
@@ -28,6 +33,8 @@ async function sendEmail(message: ContactMessage) {
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
+      disableFileAccess: true,
+      disableUrlAccess: true,
     })
     .sendMail(contactEmail(message, { from: SMTP_USER, to: CONTACT_EMAIL }));
 }
@@ -40,14 +47,12 @@ function logFailure(what: string) {
 }
 
 export async function POST(request: NextRequest) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  const read = await readJson(request, MAX_BODY_BYTES);
+  if (!read.ok) {
+    return NextResponse.json({ error: "Invalid request" }, { status: read.status });
   }
 
-  const parsed = contactSchema.safeParse(body);
+  const parsed = contactSchema.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Check your name, email address and message, then try again." },
@@ -56,9 +61,9 @@ export async function POST(request: NextRequest) {
   }
 
   // People can't see this field, so only bots fill it in. Look successful to them.
-  if (body.website) return NextResponse.json({ ok: true });
+  if ((read.body as { website?: unknown }).website) return NextResponse.json({ ok: true });
 
-  if (!perVisitor.allow(getClientIp(request)) || !everyone.allow("all")) {
+  if (!perVisitor.allow(getClientKey(request)) || !everyone.allow("all")) {
     return NextResponse.json(
       { error: "Too many messages. Please try again in an hour." },
       { status: 429 }
@@ -69,9 +74,11 @@ export async function POST(request: NextRequest) {
   const saved = await prisma.contactMessage
     .create({ data: parsed.data, select: { id: true } })
     .catch(logFailure("Failed to save"));
-  const emailed = await sendEmail(parsed.data)
-    .then(() => true)
-    .catch(logFailure("Failed to send"));
+  const emailed =
+    emails.allow("all") &&
+    (await sendEmail(parsed.data)
+      .then(() => true)
+      .catch(logFailure("Failed to send")));
 
   if (!saved && !emailed) {
     return NextResponse.json(

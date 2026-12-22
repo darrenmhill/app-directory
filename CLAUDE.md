@@ -48,7 +48,8 @@ npx prisma db push   # Push schema changes to database
 ### Contact form
 - `/contact` posts to `/api/contact`, which emails `CONTACT_EMAIL` through SMTP. The visitor's address goes in Reply-To, because the mail server's domains reject mail with a forged From
 - Each message is saved (`ContactMessage`) before it is emailed, and listed at `/admin/messages`, where it can be deleted. The visitor only sees an error if both fail
-- Limits: 5 messages an hour per visitor and 50 in total, plus a hidden field that catches bots
+- Limits per hour: 5 messages per visitor, 30 emails in total (after that messages are only saved) and 100 messages in total, plus a hidden field that catches bots. An IPv6 /64 network counts as one visitor (`src/lib/client-ip.ts`)
+- Public endpoints that take JSON read it with `readJson`, which caps the size. `src/middleware.ts` refuses changes sent from other websites
 
 ### Key Routes
 | Route | Purpose |

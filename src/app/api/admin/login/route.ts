@@ -1,12 +1,13 @@
 import { login } from "@/lib/auth";
-import { getClientIp } from "@/lib/client-ip";
+import { getClientKey } from "@/lib/client-ip";
 import { LoginRateLimit } from "@/lib/login-rate-limit";
+import { readJson } from "@/lib/read-json";
 import { NextRequest, NextResponse } from "next/server";
 
 const rateLimit = new LoginRateLimit();
 
 export async function POST(request: NextRequest) {
-  const ip = getClientIp(request);
+  const ip = getClientKey(request);
 
   const retryAfter = rateLimit.retryAfter(ip);
   if (retryAfter > 0) {
@@ -19,14 +20,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  const read = await readJson(request, 4 * 1024);
+  if (!read.ok) {
+    return NextResponse.json({ error: "Invalid request" }, { status: read.status });
   }
 
-  const { username, password } = body;
+  const { username, password } = (read.body ?? {}) as Record<string, unknown>;
 
   if (
     typeof username !== "string" ||

@@ -14,5 +14,8 @@ export async function GET() {
     prisma.contactMessage.count(),
   ]);
 
-  return NextResponse.json({ messages, total });
+  return NextResponse.json(
+    { messages, total },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
