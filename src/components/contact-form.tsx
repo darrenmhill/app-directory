@@ -1,17 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Turnstile, { type TurnstileHandle } from "./turnstile";
 
 const fieldClass =
   "w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-dark text-primary";
 
-export default function ContactForm({ maxLength }: { maxLength: number }) {
+export default function ContactForm({
+  maxLength,
+  turnstileSiteKey,
+}: {
+  maxLength: number;
+  turnstileSiteKey?: string;
+}) {
+  const turnstile = useRef<TurnstileHandle>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
+    const turnstileToken = turnstile.current?.getToken();
+    if (turnstileSiteKey && !turnstileToken) {
+      setError("Wait for the security check above the button to finish, then send again.");
+      return;
+    }
     setStatus("sending");
     setError("");
 
@@ -19,7 +32,7 @@ export default function ContactForm({ maxLength }: { maxLength: number }) {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(fields),
+        body: JSON.stringify({ ...fields, turnstileToken }),
       });
       if (res.ok) {
         setStatus("sent");
@@ -30,6 +43,7 @@ export default function ContactForm({ maxLength }: { maxLength: number }) {
     } catch {
       setError("Your message couldn't be sent. Check your connection and try again.");
     }
+    turnstile.current?.reset();
     setStatus("idle");
   }
 
@@ -74,6 +88,15 @@ export default function ContactForm({ maxLength }: { maxLength: number }) {
         <label htmlFor="website">Website</label>
         <input id="website" name="website" tabIndex={-1} autoComplete="off" />
       </div>
+      {turnstileSiteKey && (
+        <Turnstile
+          ref={turnstile}
+          siteKey={turnstileSiteKey}
+          onError={() =>
+            setError("The security check couldn't load. Turn off any content blocker for this page, then reload.")
+          }
+        />
+      )}
       <p role="alert" className="text-sm text-red-700 empty:hidden">
         {error}
       </p>

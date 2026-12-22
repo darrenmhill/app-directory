@@ -49,6 +49,7 @@ npx prisma db push   # Push schema changes to database
 - `/contact` posts to `/api/contact`, which emails `CONTACT_EMAIL` through SMTP. The visitor's address goes in Reply-To, because the mail server's domains reject mail with a forged From
 - Each message is saved (`ContactMessage`) before it is emailed, and listed at `/admin/messages`, where it can be deleted. The visitor only sees an error if both fail
 - Limits per hour: 5 messages per visitor, 30 emails in total (after that messages are only saved) and 100 messages in total, plus a hidden field that catches bots. An IPv6 /64 network counts as one visitor (`src/lib/client-ip.ts`)
+- Cloudflare Turnstile checks each sender is a person when its two keys are set (`src/lib/turnstile.ts`). If Cloudflare can't be reached, messages are refused rather than let through unchecked
 - Public endpoints that take JSON read it with `readJson`, which caps the size. `src/middleware.ts` refuses changes sent from other websites
 
 ### Key Routes
@@ -81,6 +82,7 @@ npx prisma db push   # Push schema changes to database
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | For the contact form | Mailbox the form sends from |
 | `SMTP_PORT` | No | Default 587 (STARTTLS); 465 uses TLS from the start |
 | `CONTACT_EMAIL` | For the contact form | Where messages go |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | Cloudflare Turnstile bot check on the contact form. Set both or neither |
 | `GITHUB_TOKEN` | No | GitHub API token (higher rate limits, private repo access) |
 | `NEXT_PUBLIC_SITE_TITLE` | No | Site heading (default: "App Directory") |
 | `NEXT_PUBLIC_SITE_DESCRIPTION` | No | Meta/OG description for SEO |

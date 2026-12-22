@@ -3,6 +3,7 @@ import { contactEmail, contactSchema, type ContactMessage } from "@/lib/contact"
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-json";
 import { SlidingLimit } from "@/lib/sliding-limit";
+import { passesTurnstile } from "@/lib/turnstile";
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 
@@ -60,15 +61,39 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // People can't see this field, so only bots fill it in. Look successful to them.
-  if ((read.body as { website?: unknown }).website) return NextResponse.json({ ok: true });
+  const { website, turnstileToken } = read.body as Record<string, unknown>;
 
-  if (!perVisitor.allow(getClientKey(request)) || !everyone.allow("all")) {
-    return NextResponse.json(
+  // People can't see this field, so only bots fill it in. Look successful to them.
+  if (website) return NextResponse.json({ ok: true });
+
+  const tooMany = () =>
+    NextResponse.json(
       { error: "Too many messages. Please try again in an hour." },
       { status: 429 }
     );
+  if (!perVisitor.allow(getClientKey(request))) return tooMany();
+
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (secret) {
+    const passed = await passesTurnstile(turnstileToken, secret).catch(
+      logFailure("Failed to run the security check")
+    );
+    if (passed === null) {
+      return NextResponse.json(
+        { error: "The security check isn't working right now. Please try again later." },
+        { status: 503 }
+      );
+    }
+    if (!passed) {
+      return NextResponse.json(
+        { error: "The security check didn't pass. Please try again." },
+        { status: 403 }
+      );
+    }
   }
+
+  // Counted after the check, so bots that fail it can't use up everyone's limit
+  if (!everyone.allow("all")) return tooMany();
 
   // Saved first, so the message is still in the admin panel if the email fails
   const saved = await prisma.contactMessage

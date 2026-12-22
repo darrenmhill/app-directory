@@ -4,6 +4,9 @@ import ContactForm from "@/components/contact-form";
 import { MAX_MESSAGE_LENGTH } from "@/lib/contact";
 import { siteTitle } from "@/lib/site";
 
+// Reads the Turnstile key when the page is requested, not when it is built
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Contact",
   description: `Get in touch about any of the apps on ${siteTitle}.`,
@@ -25,7 +28,10 @@ export default function ContactPage() {
         <p className="mb-6 text-secondary">
           Have a question about one of the apps, or a project in mind? Send a message.
         </p>
-        <ContactForm maxLength={MAX_MESSAGE_LENGTH} />
+        <ContactForm
+          maxLength={MAX_MESSAGE_LENGTH}
+          turnstileSiteKey={process.env.TURNSTILE_SITE_KEY}
+        />
       </main>
     </>
   );

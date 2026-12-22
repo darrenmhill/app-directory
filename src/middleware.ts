@@ -13,7 +13,7 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
   }
   response.headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.microlink.io; connect-src 'self'; font-src 'self'; frame-ancestors 'none';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.microlink.io; connect-src 'self'; font-src 'self'; frame-ancestors 'none';"
   );
   return response;
 }
