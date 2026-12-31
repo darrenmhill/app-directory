@@ -21,9 +21,9 @@ const pitch: Pitch = {
   picture: "mixer",
   demo: {
     title: "Your turn to sing",
-    text: "Press play, then choose Karaoke. The lead singer goes, and the band and the backing vocals stay. Or pull the singer down halfway, for some company.",
+    text: "Press play, then choose Karaoke. The singing goes and the band plays on. Or pull the voice down halfway, for some company.",
     player: <KaraokeDemo />,
-    credit: "“Paper Lanterns”, a song we made with AI for this page. InziteAudio took it apart with Karaoke RoFormer by anvuew, a model that is a separate, free download. How well it works differs from song to song.",
+    credit: "“Paper Lanterns”, a song we made with AI for this page. InziteAudio took it apart with Demucs, fine-tuned, a model that is a separate, free download. Prefer to keep the backing singers? There are karaoke models that take out only the lead. How well it works differs from song to song.",
   },
   promises: [
     ["In your key", "Too high? Move the song up or down by up to six semitones while it plays. The speed stays just as it was."],

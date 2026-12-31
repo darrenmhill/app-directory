@@ -149,7 +149,7 @@ export function KaraokeDemo() {
         />
       </div>
       <div className="grid max-w-md gap-4">
-        {([["voice", "Lead singer"], ["music", "Everything else"]] as const).map(([part, title]) => (
+        {([["voice", "Vocals"], ["music", "Everything else"]] as const).map(([part, title]) => (
           <label key={part} className="grid grid-cols-[8.5rem_1fr_3rem] items-center gap-3 text-sm font-medium">
             {title}
             <input type="range" min={0} max={100} value={Math.round(levels[part] * 100)} onChange={(e) => setLevels({ ...levels, [part]: Number(e.target.value) / 100 })} className="w-full accent-accent" />
