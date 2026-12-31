@@ -5,7 +5,7 @@ import { apps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
 interface Activation { id: string; device: string; appVersion: string; firstSeen: string; lastSeen: string }
-interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; reference: string | null; note: string; createdAt: string; activations: Activation[] }
+interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; reference: string | null; stripeSubscriptionId: string | null; renewal: string | null; renewsAt: string | null; note: string; createdAt: string; activations: Activation[] }
 interface Overview { slug: string; name: string; licences: number; ending: number; trials: number; newTrials: number; open: number }
 
 const input = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
@@ -18,6 +18,16 @@ function status(l: Licence, now: number): [string, string] {
   return left < 30 * 86400_000 ? ["Ending soon", "bg-amber-100 text-amber-800"] : ["Active", "bg-green-100 text-green-700"];
 }
 
+function renewalText(l: Licence): string {
+  switch (l.renewal) {
+    case "active": return l.renewsAt ? `Renews ${day(l.renewsAt)}` : "Renews";
+    case "cancelling": return `Cancelled, ends ${day(l.expiresAt)}`;
+    case "past_due": return "Payment failing";
+    case "ended": return "Ended";
+    default: return "Manual";
+  }
+}
+
 export default function LicencesPage() {
   const [licences, setLicences] = useState<Licence[] | null>(null);
   const [overview, setOverview] = useState<Overview[]>([]);
@@ -27,6 +37,7 @@ export default function LicencesPage() {
   const [isAdding, setAdding] = useState(false);
   const [fresh, setFresh] = useState<{ key: string; email: string } | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [now] = useState(() => Date.now());
 
   const load = useCallback(async () => {
@@ -47,12 +58,14 @@ export default function LicencesPage() {
     return () => clearTimeout(wait);
   }, [load]);
 
-  async function act(l: Licence, body: object, question?: string) {
+  async function act(l: Licence, body: object, question?: string, done = "") {
     if (question && !window.confirm(question)) return;
     setError("");
+    setNotice("");
     try {
       const { key } = await adminFetch<{ key?: string }>(`/api/admin/licences/${l.id}`, "PATCH", body);
       if (key) setFresh({ key, email: l.email });
+      setNotice(done);
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -90,6 +103,7 @@ export default function LicencesPage() {
       ))}
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</p>}
 
       {fresh && (
         <div role="status" className="rounded-xl border border-accent bg-white p-5 shadow-sm">
@@ -135,6 +149,7 @@ export default function LicencesPage() {
                   <span className="text-sm tabular-nums text-gray-600">…{l.keyEnd}</span>
                   <span className="text-sm text-gray-600">{l.activations.length} of {l.maxDevices} Macs</span>
                   <span className="text-sm text-gray-600">until {day(l.expiresAt)}</span>
+                  <span className="text-sm text-gray-600">{renewalText(l)}</span>
                   <span className={`rounded-full px-3 py-1 text-xs font-medium ${colour}`}>{word}</span>
                 </button>
                 {isOpen && (
@@ -157,6 +172,12 @@ export default function LicencesPage() {
                       {l.isRevoked
                         ? <button className={small} onClick={() => act(l, { action: "restore" })}>Restore</button>
                         : <button className={`${small} text-red-700`} onClick={() => act(l, { action: "revoke" }, `Revoke the licence of ${l.email}? The app stops within a day, or two weeks if that Mac is offline.`)}>Revoke</button>}
+                      {l.stripeSubscriptionId && (l.renewal === "active" || l.renewal === "past_due") && (
+                        <button className={small} onClick={() => act(l, { action: "stop-renewal" }, `Turn off renewal for ${l.email}? The licence keeps working until ${day(l.expiresAt)}.`, "Renewal turned off in Stripe. The licence updates when Stripe confirms it.")}>Turn off renewal</button>
+                      )}
+                      {l.stripeSubscriptionId && l.renewal !== "ended" && !l.isRevoked && (
+                        <button className={`${small} text-red-700`} onClick={() => act(l, { action: "cancel-now" }, "Cancel now? The licence stops working today and nothing is refunded.")}>Cancel now</button>
+                      )}
                     </div>
                   </div>
                 )}

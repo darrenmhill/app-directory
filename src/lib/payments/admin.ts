@@ -1,5 +1,5 @@
-// What the admin panel shows of payments, and what it can do with one. It only reads the
-// local copy: the webhook alone changes payment rows.
+// What the admin panel shows of payments, and what it can do with one or with a licence's
+// subscription. Payments are only read from the local copy: the webhook alone changes them.
 import { replaceKey } from "../licensing";
 import { prisma } from "../prisma";
 import { deliverKey, type SendKey } from "./key-email";
@@ -87,5 +87,24 @@ export async function actOnPayment(id: string, action: "refund" | "send-key", ap
     return refuse(502, `Stripe did not make the refund: ${problem}`);
   }
   // The row changes when Stripe's webhook says the money has gone back
+  return Response.json({ ok: true });
+}
+
+/** `api` is null when Stripe is not set up. */
+export async function actOnSubscription(id: string, action: "stop-renewal" | "cancel-now", api: StripeApi | null): Promise<Response> {
+  const licence = await prisma.licence.findUnique({ where: { id }, select: { stripeSubscriptionId: true } });
+  if (!licence) return refuse(404, "Not found");
+  const subscriptionId = licence.stripeSubscriptionId;
+  if (!subscriptionId) return refuse(409, "This licence has no Stripe subscription.");
+  if (!api) return refuse(503, "Payments are not set up");
+  try {
+    await (action === "stop-renewal" ? api.stopRenewal(subscriptionId) : api.cancelNow(subscriptionId));
+  } catch (err) {
+    const problem = err instanceof Error ? err.message : "no reason given";
+    console.error(`[Stripe] ${action} for licence ${id} failed:`, problem);
+    return refuse(502, `Stripe did not make the change: ${problem}`);
+  }
+  // A stopped renewal is recorded when Stripe's webhook says so. A cancellation ends the licence at once.
+  if (action === "cancel-now") await prisma.licence.update({ where: { id }, data: { isRevoked: true, renewal: "ended" } });
   return Response.json({ ok: true });
 }

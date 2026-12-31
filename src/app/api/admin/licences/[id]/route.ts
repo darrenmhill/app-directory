@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdmin } from "@/lib/auth";
 import { renew, replaceKey } from "@/lib/licensing";
+import { actOnSubscription } from "@/lib/payments/admin";
+import { stripeApi } from "@/lib/payments/stripe";
 import { prisma } from "@/lib/prisma";
 
 const change = z.discriminatedUnion("action", [
@@ -9,6 +11,8 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("revoke") }),
   z.object({ action: z.literal("restore") }),
   z.object({ action: z.literal("new-key") }),
+  z.object({ action: z.literal("stop-renewal") }),
+  z.object({ action: z.literal("cancel-now") }),
   z.object({ action: z.literal("remove-device"), activation: z.string() }),
   z.object({
     action: z.literal("edit"),
@@ -34,6 +38,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     case "restore":
       await prisma.licence.update({ where: { id }, data: { isRevoked: c.action === "revoke" } });
       break;
+    case "stop-renewal":
+    case "cancel-now":
+      return actOnSubscription(id, c.action, stripeApi());
     case "new-key":
       return NextResponse.json({ ok: true, key: await replaceKey(id) });
     case "remove-device":
