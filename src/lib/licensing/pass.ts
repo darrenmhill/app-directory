@@ -18,6 +18,8 @@ export interface Pass {
   nonce: string;
   /** The end of the licence key. */
   key?: string;
+  /** When a subscription renews (the end of the paid period). Only while renewal is on. */
+  renews?: number;
 }
 
 const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
