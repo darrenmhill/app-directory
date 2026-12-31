@@ -33,6 +33,8 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
       {typeof problem === "string" && Object.hasOwn(problems, problem) && (
         <p role="alert" className="mt-8 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems[problem]}</p>
       )}
+      {/* The app's Buy buttons open this page at #buy, so that the price and the Buy button come first. */}
+      <section id="buy" className="scroll-mt-6">
       {onSale ? (
         <>
           <CountryPrice app={app} query={country} />
@@ -52,8 +54,9 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
           Licences are not on sale yet. <Link href={`${await basePath(app)}/support`} className="text-(--ia-accent) underline underline-offset-4">Write to us</Link> and we will tell you when they are.
         </p>
       )}
+      </section>
       <h2 className="mt-14 text-2xl font-bold">Already have a key?</h2>
-      <p className="mt-3 leading-relaxed text-(--ia-soft)">Open InziteAudio, choose Settings, and enter it under Licence. After you renew, the same key goes on working.</p>
+      <p className="mt-3 leading-relaxed text-(--ia-soft)">Open InziteAudio, choose Settings, and enter it under Licence. While your subscription runs, it renews by itself and your key goes on working. If it has ended, buying again gives you a new key: we email you a link to it.</p>
       {portal && (
         <p className="mt-3">
           <a href={portal} className="text-(--ia-accent) underline underline-offset-4">Manage your subscription</a>
