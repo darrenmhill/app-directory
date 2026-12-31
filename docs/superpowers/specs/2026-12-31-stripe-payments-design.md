@@ -20,8 +20,8 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 - Partial refunds from the admin panel (use the Stripe dashboard; the result is recorded).
 - Coupons, trials inside Stripe (the app's own trial stays as it is), one-off payments, upgrades between plans.
 - Disputes (`charge.dispute.*`): not handled automatically. The admin acts in Stripe.
-- Stripe Tax: off. Prices are VAT-inclusive. The owner decides about Stripe Tax later; `automatic_tax` is one setting to add then.
 - Customer accounts or passwords on this site.
+- VAT reverse charge for business buyers (tax ID collection): off. One Checkout setting turns it on later.
 
 ## Anti-goals (a failure, even if it works)
 
@@ -65,6 +65,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 - Rate-limited per visitor with the existing sliding limit (same model as the contact form).
 - Builds the price from `withTerms(app)` for each session: `currency: gbp`, `unit_amount: pricePence`, `recurring` from `licenceDays` (365 × n → `year`, interval_count n; otherwise `day`). Existing subscribers keep the price they agreed to.
 - `metadata` on the session **and** on `subscription_data.metadata`: `app`, `consentAt` (ISO time). Subscription metadata is what later events read.
+- VAT (Inzite Ltd is VAT registered; owner decision 31 Dec 2026): `automatic_tax: { enabled: true }`, price `tax_behavior: inclusive`, a product tax code for electronically supplied software. Stripe Tax finds the buyer's location from the address Checkout collects and calculates UK VAT or the EU country's VAT (OSS). The subscription keeps automatic tax, so renewal invoices are taxed again at that time's rate.
 - `success_url` = `<site><path>/buy/thanks`, `cancel_url` = `<site><path>/buy`.
 
 ### Webhook (`POST /api/stripe/webhook`, `src/lib/payments/webhook.ts`)
@@ -94,7 +95,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 - `renewsAt DateTime?`
 
 New `Payment`:
-- `id` (cuid), `app`, `licenceId` (optional relation), `stripeInvoiceId @unique`, `stripePaymentIntentId?`, `stripeChargeId?`, `email`, `amountPence`, `refundedPence` (default 0), `currency`, `kind` (`new` | `renewal`), `status` (`paid` | `partly_refunded` | `refunded`), `keyEmailedAt?`, `keyEmailError` (default ""), `createdAt`.
+- `id` (cuid), `app`, `licenceId` (optional relation), `stripeInvoiceId @unique`, `stripePaymentIntentId?`, `stripeChargeId?`, `email`, `amountPence` (gross, with VAT), `taxPence`, `country` (buyer's tax country), `refundedPence` (default 0), `currency`, `kind` (`new` | `renewal`), `status` (`paid` | `partly_refunded` | `refunded`), `keyEmailedAt?`, `keyEmailError` (default ""), `createdAt`.
 - Index on `(app, createdAt)`.
 
 The webhook is the only writer of payment status. Stripe stays the source of truth; the table is a local copy so the admin page needs no Stripe call to list.
@@ -102,7 +103,7 @@ The webhook is the only writer of payment status. Stripe stays the source of tru
 ### Admin
 
 - Navigation: new "Payments" entry.
-- `/admin/payments`: totals per app (this month, all time, net of refunds); table newest first, filter by app and status, 50 rows per page. Columns: date, app, email, amount, kind, status, licence (link), key email.
+- `/admin/payments`: totals per app (this month, all time): gross, VAT, net of VAT and refunds; table newest first, filter by app and status, 50 rows per page. Columns: date, app, email, amount, VAT, country, kind, status, licence (link), key email. The VAT return comes from Stripe Tax reports, not from this page.
   - **Refund (full)** → Stripe Refunds API. The row and licence change when `charge.refunded` arrives, the same path as a refund made in the Stripe dashboard.
   - **Send key again** → `replaceKey()` + key email; the old key stops working. Confirmation text says so.
   - **Open in Stripe** → dashboard link (test-mode path when the secret key is a test key).
@@ -119,7 +120,7 @@ The webhook is the only writer of payment status. Stripe stays the source of tru
 
 Without `STRIPE_SECRET_KEY`, the buy page shows "not on sale yet" as now.
 
-Owner tasks in the Stripe dashboard: make the webhook endpoint for the events above, switch on the Customer Portal (cancel at period end, card update, invoices), switch on upcoming-renewal emails, turn on Smart Retries.
+Owner tasks in the Stripe dashboard: make the webhook endpoint for the events above, switch on the Customer Portal (cancel at period end, card update, invoices), switch on upcoming-renewal emails, turn on Smart Retries. For VAT: activate Stripe Tax, set the head-office address, add the UK VAT registration (and the EU OSS registration if Inzite has one), and add the VAT number to invoices.
 
 ### Tests
 
@@ -132,9 +133,10 @@ Owner tasks in the Stripe dashboard: make the webhook endpoint for the events ab
 - No grace period after a failed renewal.
 - "Cancel now" gives no automatic refund.
 - Thanks page does not show the key.
-- Stripe Tax off; prices VAT-inclusive.
+- Prices are VAT-inclusive (`tax_behavior: inclusive`): the buyer pays the shown price everywhere; net income per sale changes with the buyer's VAT rate. Reason: UK price rules require prices shown to consumers to include VAT.
+- No VAT reverse charge for business buyers.
 - Disputes not handled automatically.
-- Builder to confirm against current Stripe documentation: the maximum recurring interval, where the current period end is in the pinned API version (subscription item vs subscription), and the event payload fields used.
+- Builder to confirm against current Stripe documentation: the maximum recurring interval, where the current period end is in the pinned API version (subscription item vs subscription), the event payload fields used, the product tax code, which address fields Checkout must collect for Stripe Tax, and the restricted-key permissions that automatic tax needs.
 
 ## Left to the builder
 
@@ -142,4 +144,4 @@ File layout under `src/lib/payments`, the pinned Stripe API version, email wordi
 
 ## Legal note (not code)
 
-UK consumer law for digital content and subscriptions (Consumer Contracts Regulations 2013; DMCC Act 2024 subscription rules, start date not confirmed here) and EU OSS VAT apply to the owner. The page text above is a minimum, not legal advice.
+UK consumer law for digital content and subscriptions (Consumer Contracts Regulations 2013; DMCC Act 2024 subscription rules, start date not confirmed here) and EU OSS VAT apply to the owner. Stripe Tax calculates and collects VAT; it does not file returns unless a filing service is added. The page text above is a minimum, not legal advice.
