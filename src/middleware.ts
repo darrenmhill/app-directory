@@ -30,6 +30,16 @@ function addRobotsHeader(pathname: string, response: NextResponse): NextResponse
   return response;
 }
 
+// A key page's address is a one-time secret: keep it out of caches and referrers
+function addKeyPageHeaders(pathname: string, response: NextResponse): NextResponse {
+  // Rewrites ignore case, so this must too
+  if (/\/key\/[^/]+\/?$/i.test(pathname)) {
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+  }
+  return response;
+}
+
 function isFromAnotherSite(request: NextRequest): boolean {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
   // Browsers always send Origin with these requests. It can be "null", which isn't a URL.
@@ -68,7 +78,7 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  return addRobotsHeader(pathname, addSecurityHeaders(NextResponse.next()));
+  return addKeyPageHeaders(pathname, addRobotsHeader(pathname, addSecurityHeaders(NextResponse.next())));
 }
 
 export const config = {

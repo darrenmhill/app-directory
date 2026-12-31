@@ -39,6 +39,17 @@ export default function Turnstile({
     },
   }));
 
+  function render() {
+    if (!container.current || widget.current) return;
+    widget.current =
+      getApi()?.render(container.current, {
+        sitekey: siteKey,
+        theme: "light",
+        size: "flexible",
+        "error-callback": onError,
+      }) ?? null;
+  }
+
   useEffect(
     () => () => {
       if (widget.current) getApi()?.remove(widget.current);
@@ -51,16 +62,9 @@ export default function Turnstile({
     <>
       <Script
         src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-        onReady={() => {
-          if (!container.current || widget.current) return;
-          widget.current =
-            getApi()?.render(container.current, {
-              sitekey: siteKey,
-              theme: "light",
-              size: "flexible",
-              "error-callback": onError,
-            }) ?? null;
-        }}
+        // A second check on the same page is only told by onLoad that the script has arrived
+        onLoad={render}
+        onReady={render}
         onError={onError}
       />
       <div ref={container} className="min-h-[65px]" />

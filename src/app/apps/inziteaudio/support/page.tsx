@@ -1,5 +1,6 @@
 import { Steps } from "../first-opening";
 import { apps } from "@/lib/apps";
+import { LostKeyForm } from "@/components/lost-key-form";
 import { MessageForm } from "@/components/message-form";
 import { pageMetadata } from "../metadata";
 
@@ -30,7 +31,10 @@ export default function SupportPage() {
           ))}
         </dl>
       </div>
-      <MessageForm app={app.slug} turnstileSiteKey={process.env.TURNSTILE_SITE_KEY} />
+      <div className="space-y-8 self-start">
+        <MessageForm app={app.slug} turnstileSiteKey={process.env.TURNSTILE_SITE_KEY} />
+        <LostKeyForm app={app.slug} turnstileSiteKey={process.env.TURNSTILE_SITE_KEY} />
+      </div>
     </main>
   );
 }
