@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { onHost } from "@/lib/apps";
+import { shortPath } from "@/lib/apps";
 
 function addSecurityHeaders(response: NextResponse): NextResponse {
   response.headers.set("X-Content-Type-Options", "nosniff");
@@ -34,17 +34,9 @@ function addRobotsHeader(pathname: string, response: NextResponse): NextResponse
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const place = onHost(request.headers.get("host"), pathname);
-  if (place && "rewrite" in place) {
-    const url = request.nextUrl.clone(), headers = new Headers(request.headers);
-    url.pathname = place.rewrite;
-    // The host itself can get lost on the way to the page.
-    headers.set("x-app-host", headers.get("host") ?? "");
-    return addSecurityHeaders(NextResponse.rewrite(url, { request: { headers } }));
-  }
-  if (place) {
-    const url = new URL(place.redirect + request.nextUrl.search, `https://${request.headers.get("host")}`);
-    return addSecurityHeaders(NextResponse.redirect(url, 308));
+  const host = request.headers.get("host"), short = shortPath(host, pathname);
+  if (short) {
+    return addSecurityHeaders(NextResponse.redirect(new URL(short + request.nextUrl.search, `https://${host}`), 308));
   }
 
   // Allow the login page and login API

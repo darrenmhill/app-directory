@@ -185,7 +185,7 @@ export default async function InziteAudioPage() {
           <div>
             <h2 className="text-balance text-4xl font-bold tracking-tight">Try all of it for {app.trialHours} hours</h2>
             <p className="mt-4 max-w-xl text-lg leading-relaxed">
-              Nothing is held back in the free day, which starts when you first switch it on. After that, one licence covers InziteAudio for a year on up to {app.maxDevices} Macs{app.price ? `, for ${app.price}` : ""}.
+              Nothing is held back in the free day, which starts when you first switch it on. After that, a licence covers up to {app.maxDevices} Macs{app.price ? `, for ${app.price} a year` : " for a year"}.
             </p>
           </div>
           <div className="flex flex-col items-start gap-4 md:items-end">

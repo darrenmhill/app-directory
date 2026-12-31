@@ -13,7 +13,7 @@ export interface AppInfo {
   licenceDays: number;
   /** Computers one licence works on at a time. */
   maxDevices: number;
-  /** Such as "£29 a year"; null until it is decided. */
+  /** For one licence, such as "£9.99"; null until it is decided. */
   price: string | null;
   /** The start of its licence keys. */
   keyPrefix: string;
@@ -33,7 +33,7 @@ export const apps: Record<string, AppInfo> = {
     trialHours: 24,
     licenceDays: 365,
     maxDevices: 2,
-    price: null,
+    price: "£9.99",
     keyPrefix: "IA",
     downloadVariable: "INZITEAUDIO_DOWNLOAD_URL",
     downloadFile: "InziteAudio-1.0.dmg",
@@ -51,12 +51,15 @@ export function appOnHost(host: string | null): AppInfo | undefined {
   return name ? Object.values(apps).find((a) => a.host === name) : undefined;
 }
 
-/** At an app's own address "/buy" is its page for buying, and the long address leads there. */
-export function onHost(host: string | null, pathname: string): { rewrite: string } | { redirect: string } | null {
-  const app = appOnHost(host);
-  if (!app) return null;
-  const path = pathname.replace(/\/+$/, ""), long = `/apps/${app.slug}`;
-  if (pages.includes(path)) return { rewrite: long + path };
-  if (path.startsWith(long) && pages.includes(path.slice(long.length))) return { redirect: path.slice(long.length) || "/" };
-  return null;
+/** At an app's own address "/buy" is its page for buying. For next.config.ts. */
+export function hostRewrites() {
+  return Object.values(apps).flatMap(({ host, slug }) =>
+    host ? pages.map((page) => ({ source: page || "/", has: [{ type: "host" as const, value: host.replaceAll(".", "\\.") }], destination: `/apps/${slug}${page}` })) : [],
+  );
+}
+
+/** Where a long address leads at the app's own one, if it is one. */
+export function shortPath(host: string | null, pathname: string): string | null {
+  const app = appOnHost(host), long = `/apps/${app?.slug}`, path = pathname.replace(/\/+$/, "");
+  return app && path.startsWith(long) && pages.includes(path.slice(long.length)) ? path.slice(long.length) || "/" : null;
 }
