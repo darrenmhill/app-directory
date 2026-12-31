@@ -48,6 +48,9 @@ export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, upd
   const highest = await highestVersion(app);
   if (highest && compareVersions(data.version, highest) <= 0) return { error: `Version ${data.version} is not higher than ${highest}.` };
   if (await prisma.release.findUnique({ where: { app_build: { app, build: data.build } }, select: { id: true } })) return { error: `Build ${data.build} is here already.` };
+  // The newest release is chosen by build, and the app never takes a lower one
+  const latest = (await prisma.release.aggregate({ where: { app }, _max: { build: true } }))._max.build;
+  if (latest !== null && data.build < latest) return { error: `Build ${data.build} is not higher than ${latest}.` };
   const { version, build, notes } = data;
   return prisma.release.create({ data: { app, version, build, notes, size: disk.length, disk, archive, manifest }, select: { id: true } });
 }

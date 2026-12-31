@@ -32,9 +32,7 @@ const manifest = (build: number, other = {}) =>
 const update = (text: string) => new Uint8Array(Buffer.concat([Buffer.from(text + "\n"), archive]));
 
 test("a release is offered once it is published, the newest build first", async () => {
-  // Uploaded with rising versions, but not in build order.
-  for (const text of [manifest(10), manifest(9, { version: "1.11.0" }), manifest(11, { version: "1.12.0" })])
-    assert.ok("id" in (await addRelease("inziteaudio", disk, update(text))));
+  for (const build of [9, 10, 11]) assert.ok("id" in (await addRelease("inziteaudio", disk, update(manifest(build)))));
   assert.equal(await newestRelease("inziteaudio"), null);
   assert.equal((await releaseFile("inziteaudio")).status, 404);
   await prisma.release.updateMany({ where: { build: { lt: 11 } }, data: { isPublished: true } });
@@ -89,6 +87,14 @@ test("each version must be higher than every one uploaded, published or not", as
   assert.deepEqual(await add(1, "1.4.0"), { error: "Build 1 is here already." });
   assert.ok("id" in (await add(2, "1.10.0")));
   assert.deepEqual(await add(3, "1.9.0"), { error: "Version 1.9.0 is not higher than 1.10.0." });
+});
+
+test("each build must be higher than every one uploaded for the app, published or not", async () => {
+  await prisma.release.create({ data: { app: "another", build: 50, version: "1.0.0", size: 0, disk, archive: disk, manifest: "", notes: "" } });
+  assert.ok("id" in (await add(10, "1.0.0")));
+  assert.deepEqual(await add(9, "1.1.0"), { error: "Build 9 is not higher than 10." });
+  assert.equal(await prisma.release.count({ where: { app: "inziteaudio" } }), 1);
+  assert.ok("id" in (await add(11, "1.1.0")));
 });
 
 test("only this app's stored versions that are written like 1.2.3 count", async () => {
