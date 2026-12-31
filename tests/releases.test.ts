@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { after, beforeEach, test } from "node:test";
+import { after, beforeEach, mock, test } from "node:test";
+import { NextRequest } from "next/server";
+import { PATCH } from "../src/app/api/admin/releases/[id]/route";
+import { GET as list } from "../src/app/api/admin/releases/route";
+import { GET as updateInfo } from "../src/app/api/apps/[slug]/update/route";
 import { addRelease, compareVersions, currentVersion, newestRelease, parseVersion, releaseFile } from "../src/lib/releases";
 import { apps } from "../src/lib/apps";
 import { prisma } from "../src/lib/prisma";
+import { createSessionToken } from "../src/lib/session-token";
 
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
-beforeEach(() => prisma.release.deleteMany());
+process.env.COOKIE_SECRET = "test-secret";
+
+// There is no request here, so the cookie that verifyAdmin reads is made by hand
+let cookie: string | undefined;
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+mock.method(require("next/headers"), "cookies", async () => ({ get: () => (cookie ? { value: cookie } : undefined) }));
+const signIn = () => (cookie = createSessionToken("test-secret", 60_000));
+
+beforeEach(async () => {
+  cookie = undefined;
+  await prisma.release.deleteMany();
+});
 after(() => prisma.$disconnect());
 
 const disk = new Uint8Array(Buffer.from("a disk image")), archive = Buffer.from("an archive\nof the app");
@@ -83,4 +99,69 @@ test("only this app's stored versions that are written like 1.2.3 count", async 
   ] });
   assert.ok("id" in (await add(3, "1.0.0")));
   assert.deepEqual(await add(4, "0.9.0"), { error: "Version 0.9.0 is not higher than 1.0.0." });
+});
+
+const patch = async (id: string, body: unknown) => {
+  const response = await PATCH(new NextRequest(`https://apps.inzite.com/api/admin/releases/${id}`, { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+  return [response.status, await response.json()];
+};
+const added = async (build: number) => {
+  const answer = await add(build, `1.${build}.0`);
+  assert.ok("id" in answer);
+  return answer.id;
+};
+const stored = (id: string) => prisma.release.findUniqueOrThrow({ where: { id }, select: { customNotes: true, isPublished: true } });
+const offered = async () => {
+  const response = await updateInfo(new NextRequest("https://apps.inzite.com/api/apps/inziteaudio/update"), { params: Promise.resolve({ slug: "inziteaudio" }) });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  return response.json();
+};
+
+test("the admin's own notes are saved trimmed, and can be emptied again", async () => {
+  const id = await added(1);
+  assert.equal((await stored(id)).customNotes, "");
+  signIn();
+  assert.deepEqual(await patch(id, { customNotes: "  A new mixer.\nAnd more.\n " }), [200, { ok: true }]);
+  assert.equal((await stored(id)).customNotes, "A new mixer.\nAnd more.");
+  assert.equal((await (await list()).json())[0].customNotes, "A new mixer.\nAnd more.");
+  assert.deepEqual(await patch(id, { customNotes: "   " }), [200, { ok: true }]);
+  assert.equal((await stored(id)).customNotes, "");
+  assert.deepEqual(await patch("missing", { customNotes: "x" }), [404, { error: "Not found" }]);
+});
+
+test("notes may have 1,000 characters after trimming, and no more", async () => {
+  const id = await added(1);
+  signIn();
+  assert.deepEqual(await patch(id, { customNotes: ` ${"a".repeat(1000)} ` }), [200, { ok: true }]);
+  assert.deepEqual(await patch(id, { customNotes: "b".repeat(1001) }), [400, { error: "Notes can have at most 1,000 characters." }]);
+  assert.equal((await stored(id)).customNotes, "a".repeat(1000));
+});
+
+test("a change is either publishing or notes, and nothing else", async () => {
+  const id = await added(1);
+  signIn();
+  for (const body of [{}, { isPublished: true, customNotes: "x" }, { customNotes: 1 }, { notes: "x" }, { customNotes: "x", build: 2 }, null])
+    assert.deepEqual(await patch(id, body), [400, { error: "Validation failed" }], JSON.stringify(body));
+  assert.deepEqual(await stored(id), { customNotes: "", isPublished: false });
+  assert.deepEqual(await patch(id, { isPublished: true }), [200, { ok: true }]);
+  assert.equal((await stored(id)).isPublished, true);
+});
+
+test("only the admin can change the notes", async () => {
+  const id = await added(1);
+  assert.deepEqual(await patch(id, { customNotes: "x" }), [401, { error: "Unauthorized" }]);
+  assert.equal((await stored(id)).customNotes, "");
+});
+
+test("the update answer has the newest published release's manifest, build and own notes", async () => {
+  const older = await added(1), newer = await added(2), unpublished = await added(3);
+  assert.deepEqual(await offered(), { manifest: null, build: null, notes: null });
+  signIn();
+  await patch(older, { customNotes: "Older" });
+  await patch(unpublished, { customNotes: "Not out" });
+  await patch(older, { isPublished: true });
+  await patch(newer, { isPublished: true });
+  assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: null });
+  await patch(newer, { customNotes: "A new mixer." });
+  assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: "A new mixer." });
 });

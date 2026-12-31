@@ -199,6 +199,8 @@ model Release {
   version     String
   build       Int
   notes       String   @default("")
+  // Written in the admin panel. Not signed; shown instead of `notes` when not empty.
+  customNotes String   @default("")
   size        Int
   // The disk image, for people, and the archive, for the app's own updates.
   disk        Bytes

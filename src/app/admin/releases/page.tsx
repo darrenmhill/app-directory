@@ -4,9 +4,37 @@ import { useCallback, useEffect, useState } from "react";
 import { apps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
-interface Release { id: string; app: string; version: string; build: number; notes: string; size: number; isPublished: boolean; downloads: number; createdAt: string }
+interface Release { id: string; app: string; version: string; build: number; notes: string; customNotes: string; size: number; isPublished: boolean; downloads: number; createdAt: string }
 const small = "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50";
 const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800";
+
+/** The admin's own notes for one release, shown by the app instead of the signed ones. */
+function NotesForm({ saved, save }: { saved: string; save: (customNotes: string) => Promise<boolean> }) {
+  const [text, setText] = useState(saved);
+  const [isSaved, setSaved] = useState(false);
+  const [isSaving, setSaving] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    if (await save(text)) {
+      setText(text.trim());
+      setSaved(true);
+    }
+    setSaving(false);
+  }
+
+  return (
+    <form onSubmit={submit} className="basis-full">
+      <label className="block text-sm text-gray-600">Release notes<textarea value={text} onChange={(e) => { setText(e.target.value); setSaved(false); }} maxLength={1000} rows={3} readOnly={isSaving} className={input} /></label>
+      <p className="mt-1 text-sm text-gray-500">Leave empty for the standard notes. Do not describe security fixes; write only “Security improvements.”</p>
+      <div className="mt-2 flex items-center gap-3">
+        <button disabled={isSaving} className={small}>Save</button>
+        <span role="status" className="text-sm text-green-700">{isSaved ? "Saved" : ""}</span>
+      </div>
+    </form>
+  );
+}
 
 export default function ReleasesPage() {
   const [releases, setReleases] = useState<Release[] | null>(null);
@@ -26,13 +54,15 @@ export default function ReleasesPage() {
   }, [load]);
 
   async function change(r: Release, method: "PATCH" | "DELETE", body?: object, question?: string) {
-    if (question && !window.confirm(question)) return;
+    if (question && !window.confirm(question)) return false;
     setError("");
     try {
       await adminFetch(`/api/admin/releases/${r.id}`, method, body);
       await load();
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     }
   }
 
@@ -69,12 +99,13 @@ export default function ReleasesPage() {
           <div className="min-w-0 flex-1 basis-64">
             <h2 className="font-medium text-gray-900">{apps[r.app]?.name ?? r.app} {r.version} <span className="font-normal text-gray-500">build {r.build}</span></h2>
             <p className="mt-1 text-sm text-gray-500">{day(r.createdAt)}, {(r.size / 1e6).toFixed(1)} MB, {r.downloads} downloads and updates</p>
-            {r.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-800">{r.notes}</p>}
+            {r.notes && <div className="mt-2 text-sm"><p className="text-gray-500">Signed notes</p><p className="whitespace-pre-wrap text-gray-800">{r.notes}</p></div>}
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-medium ${r.isPublished ? "bg-green-100 text-green-700" : "bg-gray-200 text-gray-700"}`}>{r.isPublished ? "Published" : "Not published"}</span>
           {r.isPublished
             ? <button className={small} onClick={() => change(r, "PATCH", { isPublished: false }, "Withdraw it? Those who have it keep it.")}>Withdraw</button>
             : <><button className={small} onClick={() => change(r, "PATCH", { isPublished: true }, `Publish ${r.version}? Every copy of the app will offer it.`)}>Publish</button><button className={`${small} text-red-700`} onClick={() => change(r, "DELETE", undefined, "Delete this release?")}>Delete</button></>}
+          <NotesForm saved={r.customNotes} save={(customNotes) => change(r, "PATCH", { customNotes })} />
         </article>
       ))}
     </div>
