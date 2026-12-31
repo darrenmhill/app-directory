@@ -66,23 +66,25 @@ async function lockLicence(db: Prisma.TransactionClient, id: string) {
   return db.licence.findUniqueOrThrow({ where: { id } });
 }
 
-async function reissueIn(db: Prisma.TransactionClient, licenceId: string): Promise<{ key: string; oldKeyEnd: string }> {
+async function reissueIn(db: Prisma.TransactionClient, licenceId: string, now: Date): Promise<{ key: string; oldKeyEnd: string }> {
   const { keyEnd } = await lockLicence(db, licenceId);
   const key = await replaceKey(licenceId, db);
   await db.activation.deleteMany({ where: { licenceId } });
+  // Earlier links are for the old key, or could replace this one.
+  await db.keyLink.updateMany({ where: { licenceId, usedAt: null }, data: { usedAt: now, keyCipher: null } });
   return { key, oldKeyEnd: keyEnd };
 }
 
-/** A new key. The old one stops working and every computer loses its place. */
-export async function reissue(licenceId: string): Promise<{ key: string; oldKeyEnd: string }> {
-  return prisma.$transaction((db) => reissueIn(db, licenceId));
+/** A new key. The old one stops working, as do earlier links, and every computer loses its place. */
+export async function reissue(licenceId: string, now = new Date()): Promise<{ key: string; oldKeyEnd: string }> {
+  return prisma.$transaction((db) => reissueIn(db, licenceId, now));
 }
 
 /**
  * Uses the link up and gives the key to show. Null if it is gone.
  * All in one transaction, so that a link that fails can be tried again.
  */
-export async function useLink(token: string, now = new Date()): Promise<{ key: string; licenceId: string; oldKeyEnd: string | null } | null> {
+export async function spendLink(token: string, now = new Date()): Promise<{ key: string; licenceId: string; oldKeyEnd: string | null } | null> {
   const tokenHash = hashToken(token);
   return prisma.$transaction(async (db) => {
     const link = await db.keyLink.findUnique({ where: { tokenHash } });
@@ -90,8 +92,9 @@ export async function useLink(token: string, now = new Date()): Promise<{ key: s
     const { count } = await db.keyLink.updateMany({ where: { tokenHash, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
     if (count !== 1) return null;
     const { licenceId } = link;
-    if (link.purpose === "lost") return { licenceId, ...(await reissueIn(db, licenceId)) };
-    const key = openKey(link.keyCipher!, link.id);
+    if (link.purpose === "lost") return { licenceId, ...(await reissueIn(db, licenceId, now)) };
+    if (!link.keyCipher) return null;
+    const key = openKey(link.keyCipher, link.id);
     await db.keyLink.update({ where: { id: link.id }, data: { keyCipher: null } });
     return { key, licenceId, oldKeyEnd: null };
   });

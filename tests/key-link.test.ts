@@ -5,8 +5,7 @@ import { after, beforeEach, test } from "node:test";
 import { apps } from "../src/lib/apps";
 import { check, issue } from "../src/lib/licensing";
 import { hashKey, tidyKey } from "../src/lib/licensing/keys";
-// useLink is renamed here: lint takes the name for a React hook.
-import { DELIVER_HOURS, LOST_HOURS, makeLink, openKey, reissue, sealKey, useLink as spendLink, viewLink } from "../src/lib/licensing/key-link";
+import { DELIVER_HOURS, LOST_HOURS, makeLink, openKey, reissue, sealKey, spendLink, viewLink } from "../src/lib/licensing/key-link";
 import { prisma } from "../src/lib/prisma";
 
 // These empty the tables, so never where real customers are.
@@ -106,6 +105,47 @@ test("a lost-key link makes a new key, stops the old one and frees every compute
   assert.equal(await prisma.activation.count(), 0);
   assert.deepEqual(await check({ app, device: device(1), nonce, key }, start), { problem: "unknown-key" });
   assert.ok("pass" in (await check({ app, device: device(3), nonce, key: used.key }, start)));
+  assert.equal(await spendLink(token, start), null);
+});
+
+test("a lost-key link works for an hour", async () => {
+  const { id } = await sell();
+  const token = await makeLink(id, "lost", undefined, start);
+  assert.equal((await rows())[0].expiresAt.getTime(), hours(1).getTime());
+  const justBefore = new Date(hours(LOST_HOURS).getTime() - 1);
+  assert.equal((await viewLink(token, justBefore)).state, "ready");
+  assert.ok(await spendLink(token, justBefore));
+});
+
+test("a reissue ends the licence's earlier links, and no one else's", async () => {
+  const { id, key } = await sell(), other = await sell();
+  const delivery = await makeLink(id, "deliver", key, start), lost = await makeLink(id, "lost", undefined, start);
+  const theirs = await makeLink(other.id, "deliver", other.key, start);
+  await reissue(id, hours(0.5));
+  for (const token of [delivery, lost]) {
+    assert.deepEqual(await viewLink(token, hours(0.5)), gone);
+    assert.equal(await spendLink(token, hours(0.5)), null);
+  }
+  const ended = await prisma.keyLink.findMany({ where: { licenceId: id } });
+  assert.deepEqual(ended.map((r) => [r.keyCipher, r.usedAt?.getTime()]), [[null, hours(0.5).getTime()], [null, hours(0.5).getTime()]]);
+  assert.equal((await spendLink(theirs, hours(0.5)))?.key, other.key);
+});
+
+test("using a lost-key link ends the licence's other links", async () => {
+  const { id, key } = await sell();
+  const delivery = await makeLink(id, "deliver", key, start);
+  const first = await makeLink(id, "lost", undefined, start), second = await makeLink(id, "lost", undefined, start);
+  assert.ok(await spendLink(first, start));
+  for (const token of [delivery, second]) {
+    assert.deepEqual(await viewLink(token, start), gone);
+    assert.equal(await spendLink(token, start), null);
+  }
+});
+
+test("a delivery link without its key gives nothing", async () => {
+  const { id, key } = await sell();
+  const token = await makeLink(id, "deliver", key, start);
+  await prisma.keyLink.updateMany({ data: { keyCipher: null } });
   assert.equal(await spendLink(token, start), null);
 });
 
