@@ -88,7 +88,7 @@ test("the list is newest first, by app and status, with the licence and a Stripe
   assert.equal(rows[0].licence, null);
   assert.equal(rows[0].stripeUrl, null);
   assert.equal(rows[1].stripeUrl, `https://dashboard.stripe.com/payments/${old.stripePaymentIntentId}`);
-  assert.deepEqual(Object.keys(rows[1].licence!).sort(), ["id", "keyEmailError", "keyEmailedAt", "keyEnd"]);
+  assert.deepEqual(Object.keys(rows[1].licence!).sort(), ["email", "id", "keyEmailError", "keyEmailedAt", "keyEnd"]);
 });
 
 test("there are 50 rows to a page", async () => {
@@ -175,4 +175,12 @@ test("send key again says when the email failed", async (t) => {
   const response = await actOnPayment(payment.id, "send-key", null, async () => { throw new Error("Mailbox full"); });
   assert.deepEqual(await answer(response), [200, { ok: true, emailed: false }]);
   assert.equal((await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } })).keyEmailError, "Mailbox full");
+});
+
+test("a revoked licence gets no new key", async () => {
+  const licenceId = await licence();
+  const payment = await pay({ licenceId });
+  const before = await prisma.licence.update({ where: { id: licenceId }, data: { isRevoked: true } });
+  assert.deepEqual(await answer(await actOnPayment(payment.id, "send-key", null, unused)), [409, { error: "This licence is revoked." }]);
+  assert.equal((await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } })).keyHash, before.keyHash);
 });

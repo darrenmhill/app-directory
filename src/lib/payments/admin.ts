@@ -52,7 +52,7 @@ export async function listPayments({ app, status, page }: { app?: string; status
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * PER_PAGE,
       take: PER_PAGE,
-      include: { licence: { select: { id: true, keyEnd: true, keyEmailedAt: true, keyEmailError: true } } },
+      include: { licence: { select: { id: true, email: true, keyEnd: true, keyEmailedAt: true, keyEmailError: true } } },
     }),
     prisma.payment.count({ where }),
     totalsFor(now),
@@ -65,12 +65,14 @@ const refuse = (status: number, error: string) => Response.json({ error }, { sta
 
 /** `api` is null when Stripe is not set up; only a refund needs it. */
 export async function actOnPayment(id: string, action: "refund" | "send-key", api: StripeApi | null, send: SendKey): Promise<Response> {
-  const payment = await prisma.payment.findUnique({ where: { id } });
+  const payment = await prisma.payment.findUnique({ where: { id }, include: { licence: { select: { id: true, isRevoked: true } } } });
   if (!payment) return refuse(404, "Not found");
 
   if (action === "send-key") {
-    if (!payment.licenceId) return refuse(409, "This payment has no licence");
-    const emailed = await deliverKey(payment.licenceId, await replaceKey(payment.licenceId), send);
+    const { licence } = payment;
+    if (!licence) return refuse(409, "This payment has no licence");
+    if (licence.isRevoked) return refuse(409, "This licence is revoked.");
+    const emailed = await deliverKey(licence.id, await replaceKey(licence.id), send);
     return Response.json({ ok: true, emailed });
   }
 

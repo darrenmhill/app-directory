@@ -112,11 +112,15 @@ export default function PaymentsPage() {
             <tbody className="divide-y divide-gray-100">
               {list.rows.map((p) => {
                 const [word, colour] = statuses[p.status] ?? [p.status, "bg-gray-200 text-gray-700"];
+                const { licence } = p;
                 return (
                   <tr key={p.id} className="align-top">
                     <td className="whitespace-nowrap px-3 py-3">{day(p.createdAt)}</td>
                     <td className="px-3 py-3">{appName(p.app)}</td>
-                    <td className="px-3 py-3 font-medium text-gray-900">{p.email}</td>
+                    <td className="px-3 py-3 font-medium text-gray-900">
+                      {p.email}
+                      {licence && licence.email !== p.email && <span className="block text-xs font-normal text-gray-500">Licence: {licence.email}</span>}
+                    </td>
                     <td className="px-3 py-3 tabular-nums">
                       {money(p.amountPence)}
                       {p.refundedPence > 0 && <span className="block whitespace-nowrap text-xs text-gray-500">{money(p.refundedPence)} refunded</span>}
@@ -132,7 +136,7 @@ export default function PaymentsPage() {
                         {p.status !== "refunded" && p.stripeUrl && (
                           <button disabled={busy} className={`${small} text-red-700`} onClick={() => act(p, "refund", `Refund ${money(p.amountPence - p.refundedPence)} to ${p.email}? The licence stops working.`)}>Refund</button>
                         )}
-                        {p.licence && <button disabled={busy} className={small} onClick={() => act(p, "send-key", `Make a new key for ${p.email}? The old key stops working.`)}>Send key again</button>}
+                        {licence && <button disabled={busy} className={small} onClick={() => act(p, "send-key", `Make a new key for ${licence.email}? The old key stops working.`)}>Send key again</button>}
                         {p.stripeUrl && <a href={p.stripeUrl} target="_blank" rel="noopener noreferrer" className={small}>Open in Stripe</a>}
                       </div>
                     </td>
