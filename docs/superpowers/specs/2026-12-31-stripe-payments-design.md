@@ -60,7 +60,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 
 ### Price text
 
-- Buy page: "From £9.99 + VAT", with: "The total with your country's VAT is shown before you pay." ("From" because buyers outside the UK and EU pay no VAT.) Wording to be confirmed by the owner.
+- Buy page: "From £<pricePence before VAT>" (now "From £9.99"), owner decision 31 Dec 2026, with the line: "VAT is added where it applies. The total is shown before you pay." ("From" because buyers outside the UK and EU pay no VAT.)
 - `/admin/apps`: the price field is labelled "Price before VAT".
 
 ### Checkout session (`src/lib/payments/checkout.ts`)
