@@ -5,7 +5,7 @@ import { after, beforeEach, test } from "node:test";
 import { apps } from "../src/lib/apps";
 import { check, issue } from "../src/lib/licensing";
 import { hashKey, tidyKey } from "../src/lib/licensing/keys";
-import { DELIVER_HOURS, LOST_HOURS, makeLink, openKey, reissue, sealKey, spendLink, viewLink } from "../src/lib/licensing/key-link";
+import { DELIVER_HOURS, LinkSecretError, LOST_HOURS, makeLink, openKey, reissue, sealKey, spendLink, viewLink } from "../src/lib/licensing/key-link";
 import { prisma } from "../src/lib/prisma";
 
 // These empty the tables, so never where real customers are.
@@ -157,6 +157,16 @@ test("reissue gives the old key's end", async () => {
   const licence = await prisma.licence.findUniqueOrThrow({ where: { id } });
   assert.deepEqual([licence.keyHash, licence.keyEnd], [hashKey(fresh.key), tidyKey(fresh.key).slice(-5)]);
   assert.equal(await prisma.activation.count(), 0);
+});
+
+test("a reissue can make the new key's link in the same change, or make no change", async () => {
+  const { id, key } = await sell();
+  delete process.env.KEY_LINK_SECRET;
+  await assert.rejects(reissue(id, start, true), LinkSecretError);
+  assert.equal((await prisma.licence.findUniqueOrThrow({ where: { id } })).keyHash, hashKey(key));
+  process.env.KEY_LINK_SECRET = secret;
+  const made = await reissue(id, start, true);
+  assert.equal((await spendLink(made.token!, start))?.key, made.key);
 });
 
 test("a revoked licence's links are gone and not used up", async () => {

@@ -30,7 +30,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id } = await params;
   const parsed = change.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Validation failed" }, { status: 400 });
-  const licence = await prisma.licence.findUnique({ where: { id }, select: { email: true } });
+  const licence = await prisma.licence.findUnique({ where: { id }, select: { email: true, isRevoked: true } });
   if (!licence) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const c = parsed.data;
   switch (c.action) {
@@ -49,6 +49,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     case "cancel-now":
       return actOnSubscription(id, c.action, stripeApi(), mailer);
     case "new-key":
+      if (licence.isRevoked) return NextResponse.json({ error: "This licence is revoked." }, { status: 409 });
       return NextResponse.json({ ok: true, emailed: await reissueAndSend(id, mailer), email: licence.email });
     case "remove-device":
       await prisma.activation.deleteMany({ where: { id: c.activation, licenceId: id } });

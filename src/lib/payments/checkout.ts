@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import { appUrl, findApp, type AppInfo } from "../apps";
 import { withTerms } from "../apps/terms";
 import { getClientKey } from "../client-ip";
+import { hasLinkSecret } from "../licensing/key-link";
 import { readCapped } from "../read-json";
 import type { SlidingLimit } from "../sliding-limit";
 import { recurringFor } from "./interval";
@@ -38,7 +39,7 @@ export function checkoutParams(app: AppInfo, consentAt: Date): Stripe.Checkout.S
 
 /** Whether it can be sold: a price, a licence length Stripe can bill, and a way to send the key. */
 export function isSellable(app: AppInfo): boolean {
-  return app.pricePence !== null && recurringFor(app.licenceDays) !== null && !!process.env.KEY_LINK_SECRET;
+  return app.pricePence !== null && recurringFor(app.licenceDays) !== null && hasLinkSecret();
 }
 
 const refuse = (status: number) => new Response(null, { status });

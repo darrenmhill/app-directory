@@ -11,12 +11,23 @@ type Purpose = "deliver" | "lost";
 const IV = 12, TAG = 16;
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
+/** No link can carry a key until KEY_LINK_SECRET is put right. */
+export class LinkSecretError extends Error {}
+
 function secret(): Buffer {
   const value = process.env.KEY_LINK_SECRET;
-  if (!value) throw new Error("KEY_LINK_SECRET is not set");
+  if (!value) throw new LinkSecretError("KEY_LINK_SECRET is not set");
   // Buffer.from skips what it can't read, so look first.
-  if (!/^[A-Za-z0-9+/]{43}=?$/.test(value)) throw new Error("KEY_LINK_SECRET must be 32 bytes in base64");
+  if (!/^[A-Za-z0-9+/]{43}=?$/.test(value)) throw new LinkSecretError("KEY_LINK_SECRET must be 32 bytes in base64");
   return Buffer.from(value, "base64");
+}
+
+export function hasLinkSecret(): boolean {
+  try {
+    return secret().length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Encrypts a key so that it opens only as part of this link. */
@@ -36,7 +47,7 @@ export function openKey(sealed: string, linkId: string): string {
 }
 
 /** Makes a link and returns its token, which is only known here: put it in the email now. */
-export async function makeLink(licenceId: string, purpose: Purpose, key?: string, now = new Date()): Promise<string> {
+export async function makeLink(licenceId: string, purpose: Purpose, key?: string, now = new Date(), db: Prisma.TransactionClient = prisma): Promise<string> {
   const id = randomUUID(), token = randomBytes(32).toString("base64url");
   let keyCipher: string | null = null;
   if (purpose === "deliver") {
@@ -44,7 +55,7 @@ export async function makeLink(licenceId: string, purpose: Purpose, key?: string
     keyCipher = sealKey(key, id);
   }
   const hours = purpose === "deliver" ? DELIVER_HOURS : LOST_HOURS;
-  await prisma.keyLink.create({
+  await db.keyLink.create({
     data: { id, licenceId, purpose, keyCipher, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + hours * 3600_000) },
   });
   return token;
@@ -75,9 +86,15 @@ async function reissueIn(db: Prisma.TransactionClient, licenceId: string, now: D
   return { key, oldKeyEnd: keyEnd };
 }
 
-/** A new key. The old one stops working, as do earlier links, and every computer loses its place. */
-export async function reissue(licenceId: string, now = new Date()): Promise<{ key: string; oldKeyEnd: string }> {
-  return prisma.$transaction((db) => reissueIn(db, licenceId, now));
+/**
+ * A new key. The old one stops working, as do earlier links, and every computer loses its place.
+ * `withLink` makes the new key's delivery link too: if that fails, the old key stays.
+ */
+export async function reissue(licenceId: string, now = new Date(), withLink = false): Promise<{ key: string; oldKeyEnd: string; token: string | null }> {
+  return prisma.$transaction(async (db) => {
+    const made = await reissueIn(db, licenceId, now);
+    return { ...made, token: withLink ? await makeLink(licenceId, "deliver", made.key, now, db) : null };
+  });
 }
 
 /**

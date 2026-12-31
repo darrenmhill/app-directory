@@ -125,6 +125,26 @@ test("a reissue stops the old key, frees the Macs, and sends one link and one no
   for (const m of sent) for (const k of [key, fresh]) assert.ok(!`${m.subject}\n${m.text}`.includes(k));
 });
 
+test("a reissue that can't make its link changes nothing and sends nothing", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { id, key } = await sell(), { sent, send } = recorder();
+  await check({ app: apps.inziteaudio, device: "0".repeat(64), nonce: "abcdefghijklmnop", key });
+  const before = await stored(id), secret = process.env.KEY_LINK_SECRET;
+  try {
+    for (const [value, problem] of [[undefined, "KEY_LINK_SECRET is not set"], ["short", "KEY_LINK_SECRET must be 32 bytes in base64"]] as const) {
+      if (value === undefined) delete process.env.KEY_LINK_SECRET;
+      else process.env.KEY_LINK_SECRET = value;
+      assert.equal(await reissueAndSend(id, send), false, problem);
+      const now = await stored(id);
+      assert.deepEqual([now.keyHash, now.keyEnd, now.keyEmailError], [before.keyHash, before.keyEnd, problem]);
+    }
+  } finally {
+    process.env.KEY_LINK_SECRET = secret;
+  }
+  assert.equal(await prisma.activation.count({ where: { licenceId: id } }), 1);
+  assert.deepEqual([sent.length, await notices(), await prisma.keyLink.count()], [0, [], 0]);
+});
+
 test("the mailer sends plain text from Inzite", async () => {
   await mailer("a@example.com", { subject: "Hello", text: "There" });
   assert.deepEqual(posted, [{ from: { name: "Inzite", address: "shop@example.com" }, to: "a@example.com", subject: "Hello", text: "There" }]);

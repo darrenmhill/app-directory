@@ -81,7 +81,7 @@ test("what isn't on sale isn't found", async () => {
 
 test("without the key link secret nothing is on sale, as no key could be sent", async () => {
   const api = fakeStripe();
-  for (const value of [undefined, ""]) {
+  for (const value of [undefined, "", "short", randomBytes(16).toString("base64")]) {
     if (value === undefined) delete process.env.KEY_LINK_SECRET;
     else process.env.KEY_LINK_SECRET = value;
     assert.equal(isSellable({ ...app, pricePence: 999 }), false);

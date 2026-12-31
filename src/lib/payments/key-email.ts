@@ -26,16 +26,21 @@ export function keyEmail(m: KeyMail) {
   return { subject: `Your ${m.appName} licence`, text: paragraphs.filter(Boolean).join("\n\n") };
 }
 
+/** Makes a delivery link for the key and emails it. See `sendKeyLink`. */
+export function deliverKey(licenceId: string, key: string, send: SendKey): Promise<boolean> {
+  return sendKeyLink(licenceId, () => makeLink(licenceId, "deliver", key), send);
+}
+
 /**
  * Sends a licence a link to its key and records how that went. A failed email doesn't throw:
  * the key can't be read again, so the admin panel replaces it and sends the new one.
  */
-export async function deliverKey(licenceId: string, key: string, send: SendKey): Promise<boolean> {
+export async function sendKeyLink(licenceId: string, link: () => Promise<string>, send: SendKey): Promise<boolean> {
   const licence = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
   const app = findApp(licence.app);
   try {
     if (!app) throw new Error("There is no such app");
-    const token = await makeLink(licenceId, "deliver", key);
+    const token = await link();
     await send(licence.email, keyEmail({
       appName: app.name,
       link: `${appUrl(app)}/key/${token}`,

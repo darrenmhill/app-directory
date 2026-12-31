@@ -1,9 +1,9 @@
 // What a customer is told when their key stops, comes back or is replaced. A notice names
 // the key by its last characters only.
 import { appUrl, findApp } from "@/lib/apps";
-import { deliverKey, type Mailer } from "@/lib/payments/key-email";
+import { sendKeyLink, type Mailer } from "@/lib/payments/key-email";
 import { prisma } from "@/lib/prisma";
-import { reissue } from "./key-link";
+import { LinkSecretError, reissue } from "./key-link";
 
 const notices = {
   revoked: (app: string, keyEnd: string) => ({
@@ -50,10 +50,21 @@ export async function revoke(licenceId: string, send: Mailer, data: { renewal?: 
   if (count) await notify(licenceId, "revoked", keyEnd, send);
 }
 
-/** Replaces the key and emails a link to the new one. Says whether that link's email went. */
+/**
+ * Replaces the key and emails a link to the new one. Says whether that link's email went.
+ * If no link can be made, the key stays as it is and nothing is sent.
+ */
 export async function reissueAndSend(licenceId: string, send: Mailer): Promise<boolean> {
-  const { key, oldKeyEnd } = await reissue(licenceId);
-  const emailed = await deliverKey(licenceId, key, send);
+  let made;
+  try {
+    made = await reissue(licenceId, new Date(), true);
+  } catch (err) {
+    if (!(err instanceof LinkSecretError)) throw err;
+    // Recorded as a failed delivery
+    return sendKeyLink(licenceId, () => Promise.reject(err), send);
+  }
+  const { token, oldKeyEnd } = made;
+  const emailed = await sendKeyLink(licenceId, async () => token!, send);
   await notify(licenceId, "reissued", oldKeyEnd, send);
   return emailed;
 }
