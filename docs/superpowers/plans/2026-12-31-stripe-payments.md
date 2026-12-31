@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, TypeScript, Prisma 7 / PostgreSQL, `stripe` (Node SDK, latest), `node:test` via `tsx`, nodemailer.
 
-**Spec:** `docs/superpowers/specs/2026-12-31-stripe-payments-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-31-stripe-payments-design.md`, and for Tasks 9–11 `docs/superpowers/specs/2026-12-31-key-links-design.md` (wins where they differ)
 
 ## Global Constraints
 
@@ -19,6 +19,7 @@
 - No Stripe script or iframe on this site; CSP in `src/middleware.ts` stays as it is.
 - Without `STRIPE_SECRET_KEY`, or with `pricePence === null`, an app is not on sale: buy page keeps today's "not on sale yet" text.
 - Licences made by hand (no `stripeSubscriptionId`) behave exactly as today.
+- A licence key never appears in any email (owner decision 31 Dec 2026). Emails carry one-time links or the key's last 5 characters only.
 - DB tests guard on `DATABASE_URL` ending in `_test` (copy the guard from `tests/licensing.test.ts`).
 - Copy (exact): price line `£11.99 a year, including 20% VAT` / `£9.99 a year. No VAT.` / `£9.99 a year. VAT is added at checkout.` / `£9.99 a year. Tax, if any, is shown at checkout.`; under it `The final price depends on your billing address.`; menu label `Price for`; last menu entry `Another country`.
 - Commit trailer on every commit: the two lines from the session's attribution reminder.
@@ -234,10 +235,76 @@ npm test   # all existing tests pass before Task 1
 
 - [ ] **Step 1: Failing tests** for the two actions (fake Stripe, DB): calls recorded, local state as above, 409 for a manual licence. **Step 2: Run** → FAIL. **Step 3: Implement** route and page (buttons only for Stripe licences, with `window.confirm`; `Cancel now` text: `Cancel now? The licence stops working today and nothing is refunded.`). **Step 4: Run** → PASS. **Step 5: Commit** — "Renewal state and subscription actions on licences".
 
-### Task 9: Support link, documentation and final check
+### Task 9: Key links and reissue (library)
+
+Spec: `docs/superpowers/specs/2026-12-31-key-links-design.md` (wins over the first spec where they differ).
 
 **Files:**
-- Modify: `src/app/apps/inziteaudio/support/page.tsx` (help entry `How do I stop my subscription or change my card?` → portal link when `STRIPE_PORTAL_LOGIN_URL` is set), `CLAUDE.md` (Payments section: flow, webhook events, env vars `STRIPE_SECRET_KEY` (a restricted key, permissions as in the spec), `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_LOGIN_URL`, owner dashboard tasks from the spec incl. default tax code)
+- Modify: `prisma/schema.prisma` (model `KeyLink`, model `LicenceNotice`)
+- Create: `src/lib/licensing/key-link.ts`
+- Test: `tests/key-link.test.ts`
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // model KeyLink { id cuid; licenceId (relation, onDelete Cascade); purpose String /* "deliver" | "lost" */; tokenHash String @unique; keyCipher String? ; expiresAt DateTime; usedAt DateTime?; createdAt DateTime @default(now()); @@index([licenceId]) }
+  // model LicenceNotice { id cuid; licenceId (relation, onDelete Cascade); kind String /* "revoked" | "restored" | "reissued" */; keyEnd String; sentAt DateTime?; error String @default(""); createdAt DateTime @default(now()); @@index([licenceId, createdAt]) }
+  export const DELIVER_HOURS = 72, LOST_HOURS = 1;
+  export async function makeLink(licenceId: string, purpose: "deliver" | "lost", key?: string, now?: Date): Promise<string>; // returns the raw token; "deliver" requires key (stored encrypted)
+  export type LinkView = { state: "ready"; purpose: "deliver" | "lost"; appName: string; keyEnd: string } | { state: "gone" };
+  export async function viewLink(token: string, now?: Date): Promise<LinkView>;   // read-only
+  export async function useLink(token: string, now?: Date): Promise<{ key: string; licenceId: string; oldKeyEnd: string | null } | null>; // atomic; null = gone/revoked
+  export async function reissue(licenceId: string): Promise<{ key: string; oldKeyEnd: string }>; // replaceKey + delete all activations, in one transaction
+  export function sealKey(key: string, linkId: string): string;  export function openKey(sealed: string, linkId: string): string; // AES-256-GCM, KEY_LINK_SECRET
+  ```
+- `useLink` for "deliver" returns the decrypted key and sets `keyCipher` to null; for "lost" it calls `reissue` and returns the new key with `oldKeyEnd`. Both set `usedAt`. "gone" = unknown token, used, expired, or licence revoked.
+
+- [ ] **Step 1: Failing tests:** `sealKey`/`openKey` round-trip; `openKey` with another link ID or a changed byte throws; without `KEY_LINK_SECRET` `sealKey` throws `KEY_LINK_SECRET is not set`. DB: deliver link → `viewLink` ready (no change to the row), `useLink` returns the key once, second `useLink` null, `keyCipher` null after use; expired (`now` past 72 h) → gone; lost link (1 h) → `useLink` returns a new key that `check()` accepts, the old key gets `unknown-key`, activations count 0, `oldKeyEnd` = old last 5; revoked licence → gone; two concurrent `useLink` on one token → exactly one non-null; stored `tokenHash` is not the token.
+- [ ] **Step 2: Run** → FAIL. **Step 3:** schema + `npx prisma generate && npx prisma db push` (test DB). **Step 4: Implement.** **Step 5: Run** → PASS; full `npm test`. **Step 6: Commit** — "One-time key links".
+
+### Task 10: Emails carry links, never keys; licence notices
+
+**Files:**
+- Modify: `src/lib/payments/key-email.ts`, `src/lib/payments/admin.ts`, `src/app/api/admin/licences/[id]/route.ts`, `src/lib/payments/webhook.ts`, `src/app/admin/licences/page.tsx`, `src/app/admin/payments/page.tsx`, existing tests that assert the key is in the email
+- Create: `src/lib/licensing/notices.ts`
+- Test: `tests/notices.test.ts` (+ updates to `tests/webhook.test.ts`, `tests/payments-admin.test.ts`)
+
+**Interfaces:**
+- Consumes: Task 9 `makeLink`, `reissue`.
+- Produces:
+  ```ts
+  export type Mailer = (to: string, mail: { subject: string; text: string }) => Promise<void>; // SendKey becomes an alias of Mailer
+  export const mailer: Mailer;   // replaces mailKey, built on sendEmail(make, to)
+  // deliverKey(licenceId, key, send) keeps its signature: makes a "deliver" link and emails the link; the text never contains the key
+  export async function notify(licenceId: string, kind: "revoked" | "restored" | "reissued", keyEnd: string, send: Mailer): Promise<boolean>; // logs a LicenceNotice; never throws
+  export async function reissueAndSend(licenceId: string, send: Mailer): Promise<boolean>; // reissue + deliverKey(new) + notify("reissued", oldKeyEnd); returns whether the link email went
+  ```
+- Copy (exact, `<app>` = app name, `ABCDE` = key end): delivery subject `Your <app> licence`, body opens `Your <app> licence is ready. Open this link to see your key. It works once, within 72 hours:` then the link; revoked / restored / reissued texts exactly as in the key-links spec, rule 5. Subjects: `Your <app> key has been stopped`, `Your <app> key works again`, `A new <app> key was made`.
+- Wiring: admin Revoke → `notify("revoked")`; Restore → `notify("restored")`; full refund (webhook) and Cancel now → `notify("revoked")` once (only when the licence was not revoked before); payments "Send key again" and licences "New key" → `reissueAndSend` (the licences route no longer returns `key`; the page shows "A new key was made and a link was emailed to <email>." or the failure text). A notice failure never changes the action's answer. Without `KEY_LINK_SECRET` the app is not on sale: `startCheckout` answers 404 and the buy page shows "not on sale yet" (extend the existing on-sale check; add a test in `tests/checkout.test.ts`).
+
+- [ ] **Step 1: Failing tests:** delivery email text contains `/key/` link and **not** the key (assert with the real key string); notice texts exact; `notify` failure → `LicenceNotice` with error, returns false; `reissueAndSend` → old key `unknown-key`, activations 0, one link email, one reissued notice with the old key end; full refund twice → one revoked notice; manual licence revoke → notice sent.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement + update existing tests.** **Step 4: Run** full `npm test`, `npm run build` → PASS. **Step 5: Commit** — "Emails send links, not keys, and notices for key changes".
+
+### Task 11: Key page and lost-key form
+
+**Files:**
+- Create: `src/app/apps/inziteaudio/key/[token]/page.tsx`, `src/app/apps/inziteaudio/key/[token]/actions.ts` (Server Action), `src/app/api/apps/[slug]/lost-key/route.ts`, `src/lib/licensing/lost-key.ts`, `src/components/lost-key-form.tsx`
+- Modify: `src/lib/apps/index.ts` (`routes()`: rewrite and redirect for `<path>/key/:token` → `/apps/<slug>/key/:token`, both host modes), `src/app/apps/inziteaudio/support/page.tsx`, `src/middleware.ts` only if needed for `Referrer-Policy: no-referrer` on `/key/` pages, `tests/hosts.test.ts`
+- Test: `tests/lost-key.test.ts`
+
+**Interfaces:**
+- Consumes: `viewLink`, `useLink`, `makeLink`, `notify`, `mailer`, `readJson`, `SlidingLimit`, `getClientKey`, `passesTurnstile`.
+- Produces: `export async function requestLostKey(request: Request, deps: { send: Mailer; perEmail: SlidingLimit; perVisitor: SlidingLimit; turnstileSecret?: string }): Promise<Response>`; the route calls it with module-level `new SlidingLimit(3, HOUR)` ×2 and `mailer`.
+- Page copy (exact): ready deliver — heading `Your InziteAudio key`, button `Show my key`; ready lost — heading `Make a new key`, text `Your old key ending in ABCDE will stop working, and your Macs will need the new key.`, button `Make my new key`; shown — the key in a monospace box with a Copy button and `Keep it safe. This page won't show it again.`; gone — `This link has already been used or has expired.` + link `Ask for a new key` → `<path>/support#lost-key`. Lost-key form: label `Email address on the licence`, button `Send me a link`, answer `If a licence uses this address, we have sent it a link.`
+- Lost-key email: subject `Your new <app> key link`; body `Someone asked for a new <app> key. If it was you, open the link for your licence within 1 hour. If it was not you, ignore this email; nothing changes.` then one line per licence `<app>, key ending in ABCDE: <link>`.
+
+- [ ] **Step 1: Failing tests:** `requestLostKey`: unknown address → 200 same answer, no email; known → one email with one link per active licence, none for revoked or expired ones; 4th request for one address in an hour → same 200 answer, no email; 4th from one visitor → 429 `Too many requests. Please try again in an hour.`; Turnstile failure → 400 (when a secret is set); non-JSON → 415. `hosts.test.ts`: `/audio/key/abc` rewrites to `/apps/inziteaudio/key/abc`. GET of the page changes nothing (call `viewLink` twice, then `useLink` still works).
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** Page: `export const dynamic = "force-dynamic"`, metadata `robots: { index: false }`, response header `Cache-Control: no-store`; the Server Action returns the key to a client component state, never in the URL. **Step 4: Run** `npm test`, `npm run build` → PASS. **Step 5: Commit** — "Key page and lost-key requests".
+
+### Task 12: Support link, documentation and final check
+
+**Files:**
+- Modify: `src/app/apps/inziteaudio/support/page.tsx` (help entry `How do I stop my subscription or change my card?` → portal link when `STRIPE_PORTAL_LOGIN_URL` is set), `CLAUDE.md` (Payments section: flow, webhook events, key links and lost-key flow, `KEY_LINK_SECRET` (make with `openssl rand -base64 32`), the webhook endpoint's API version (`Stripe.API_VERSION` of the installed SDK), env vars `STRIPE_SECRET_KEY` (a restricted key, permissions as in the spec), `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_LOGIN_URL`, owner dashboard tasks from the spec incl. default tax code)
 
 - [ ] **Step 1:** Edit both files. **Step 2: Run** `npm test`, `npm run lint`, `npm run build` → all pass; paste the summary lines in the task report. **Step 3: Commit** — "Payments documentation". **Step 4:** Push the branch.
 
