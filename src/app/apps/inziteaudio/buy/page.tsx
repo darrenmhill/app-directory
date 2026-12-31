@@ -16,9 +16,10 @@ const problems: Record<string, string> = {
   unavailable: "Payments aren’t working right now. Please try again later.",
 };
 
-export default async function BuyPage({ searchParams }: { searchParams: Promise<{ country?: string; problem?: string }> }) {
+export default async function BuyPage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; problem?: string | string[] }> }) {
   const app = await withTerms(apps.inziteaudio), price = priceText(app.pricePence), term = length(app.licenceDays);
-  const onSale = stripeApi() !== null && app.pricePence !== null && recurringFor(app.licenceDays) !== null;
+  const recurring = recurringFor(app.licenceDays);
+  const onSale = stripeApi() !== null && app.pricePence !== null && recurring !== null;
   const { country, problem } = await searchParams;
   const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
   return (
@@ -28,13 +29,15 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
         {/* On sale, the price with the buyer's VAT is below, and a second figure would only confuse. */}
         One licence{price && !onSale ? ` costs ${price} and` : ""} is for InziteAudio on {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}, for {term}. You can move it to another Mac whenever you like.
       </p>
-      {problem && Object.hasOwn(problems, problem) && (
+      {typeof problem === "string" && Object.hasOwn(problems, problem) && (
         <p role="alert" className="mt-8 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems[problem]}</p>
       )}
       {onSale ? (
         <>
           <CountryPrice app={app} query={country} />
-          <p className="mt-6 leading-relaxed text-(--ia-soft)">Renews every year at this price until you cancel. You can cancel at any time.</p>
+          <p className="mt-6 leading-relaxed text-(--ia-soft)">
+            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at this price until you cancel. You can cancel at any time.
+          </p>
           <form method="post" action={`/api/apps/${app.slug}/checkout`} className="mt-4">
             <label className="flex items-start gap-3 leading-relaxed">
               <input type="checkbox" name="consent" value="yes" required className="mt-1.5 size-4 accent-(--ia-accent)" />

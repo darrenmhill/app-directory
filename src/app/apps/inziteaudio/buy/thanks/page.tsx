@@ -3,7 +3,11 @@ import { apps } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { pageMetadata } from "../../metadata";
 
-export const metadata = pageMetadata({ title: "Thank you for buying InziteAudio", description: "Your InziteAudio key is on its way by email.", path: "/buy/thanks" });
+// Only for someone who has just paid, so kept out of search results.
+export const metadata = {
+  ...pageMetadata({ title: "Thank you for buying InziteAudio", description: "Your InziteAudio key is on its way by email.", path: "/buy/thanks" }),
+  robots: { index: false },
+};
 
 export default async function ThanksPage() {
   return (

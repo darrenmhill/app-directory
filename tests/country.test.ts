@@ -30,3 +30,8 @@ test("otherwise the browser's language says where", () => {
   assert.equal(pickCountry({ query: null, cookie: null, acceptLanguage: null }), "GB");
   assert.equal(pickCountry({}), "GB");
 });
+
+test("an address that names the country twice is ignored", () => {
+  assert.equal(pickCountry({ query: ["fr", "de"], cookie: "DE" }), "DE");
+  assert.equal(pickCountry({ query: ["fr", "de"], acceptLanguage: "fr-FR" }), "FR");
+});

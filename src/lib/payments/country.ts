@@ -31,13 +31,14 @@ export const COUNTRIES: { code: string; name: string }[] = [
   { code: "OTHER", name: "Another country" },
 ];
 
-const listed = (code: string | null | undefined) => COUNTRIES.find((c) => c.code === code?.toUpperCase())?.code;
+/** An address can name a country twice, which arrives as a list: that, like anything else but text, is no choice. */
+const listed = (code: unknown) => (typeof code === "string" ? COUNTRIES.find((c) => c.code === code.toUpperCase())?.code : undefined);
 
 // The region of a language tag such as "fr-FR", "zh-Hant-TW" or "es-419".
 const REGION = /^\s*[a-z]{2,3}(?:-[a-z]{4})?-([a-z]{2}|\d{3})(?![a-z0-9])/i;
 
 /** The country chosen in the address or before, or else the one the browser's language names. */
-export function pickCountry({ query, cookie, acceptLanguage }: { query?: string | null; cookie?: string | null; acceptLanguage?: string | null }): string {
+export function pickCountry({ query, cookie, acceptLanguage }: { query?: string | string[] | null; cookie?: string | null; acceptLanguage?: string | null }): string {
   const chosen = listed(query) ?? listed(cookie);
   if (chosen) return chosen;
   const region = acceptLanguage?.split(",").map((tag) => REGION.exec(tag)?.[1]).find(Boolean);

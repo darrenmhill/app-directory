@@ -6,7 +6,7 @@ import { priceLine, quote } from "@/lib/payments/vat-quote";
 import { CountryMenu } from "./country-menu";
 
 /** The price with the VAT of the visitor's country, which they can change. `query` is the address's `country`. */
-export async function CountryPrice({ app, query }: { app: AppInfo; query?: string }) {
+export async function CountryPrice({ app, query }: { app: AppInfo; query?: string | string[] }) {
   if (app.pricePence === null) return null;
   const code = pickCountry({ query, cookie: (await cookies()).get("country")?.value, acceptLanguage: (await headers()).get("accept-language") });
   const line = priceLine(await quote(app, code, stripeApi()), app.licenceDays);
