@@ -21,6 +21,8 @@ type Picture = keyof typeof pictures;
 /** One page for one kind of listener. Both tell of the whole app, each in its own order and words. */
 export interface Pitch {
   path: string;
+  /** The picture for shared links, in public/apps/inziteaudio. */
+  share: string;
   title: React.ReactNode;
   intro: string;
   picture: Picture;
@@ -84,16 +86,29 @@ function ModelsNotice() {
 
 export async function Landing({ pitch }: { pitch: Pitch }) {
   const app = await withTerms(apps.inziteaudio), home = await basePath(app), price = priceText(app.pricePence);
+  const questions = [...pitch.questions, ...shared], page = appUrl(app) + pitch.path, file = (name: string) => new URL(`/apps/${app.slug}/${name}`, page).href;
+  const publisher = { "@type": "Organization", name: "Inzite Ltd", url: "https://inzite.com" };
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    name: app.name,
-    description: pitch.intro,
-    applicationCategory: "MultimediaApplication",
-    operatingSystem: "macOS 14.2 or later",
-    softwareVersion: app.version,
-    url: appUrl(app) + pitch.path,
-    publisher: { "@type": "Organization", name: "Inzite Ltd" },
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        name: app.name,
+        description: pitch.intro,
+        applicationCategory: "MultimediaApplication",
+        operatingSystem: "macOS 14.2 or later",
+        processorRequirements: "Apple silicon",
+        softwareVersion: app.version,
+        url: page,
+        downloadUrl: `${appUrl(app)}/download`,
+        image: file("icon-512.png"),
+        screenshot: file(pitch.share),
+        featureList: pitch.features.map(([title]) => title),
+        publisher,
+        ...(app.pricePence === null ? {} : { offers: { "@type": "Offer", price: (app.pricePence / 100).toFixed(2), priceCurrency: "GBP", description: `A licence for ${length(app.licenceDays)}, after ${length(app.trialDays)} free` } }),
+      },
+      { "@type": "FAQPage", mainEntity: questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
+    ],
   };
   return (
     <main>
@@ -205,7 +220,7 @@ export async function Landing({ pitch }: { pitch: Pitch }) {
       <section className="mx-auto max-w-4xl px-5 py-24">
         <h2 className="text-4xl font-bold tracking-tight">Questions</h2>
         <div className="mt-8 divide-y divide-(--ia-line) border-y border-(--ia-line)">
-          {[...pitch.questions, ...shared].map(([question, answer]) => (
+          {questions.map(([question, answer]) => (
             <details key={question} id={answer === FIRST_OPENING ? "first-opening" : undefined} open={answer === FIRST_OPENING} className="group scroll-mt-8 py-5">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold [&::-webkit-details-marker]:hidden">
                 {question}
@@ -219,10 +234,4 @@ export async function Landing({ pitch }: { pitch: Pitch }) {
       </section>
     </main>
   );
-}
-
-/** What search engines and shared links show. */
-export async function landingMetadata(title: string, about: string, path: string, picture: Picture) {
-  const { trialDays } = await withTerms(apps.inziteaudio), description = `${about} Free for ${length(trialDays)}.`, { src: url, width, height } = pictures[picture].dark;
-  return { title: { absolute: title }, description, alternates: { canonical: appUrl(apps.inziteaudio) + path }, openGraph: { title, description, url: appUrl(apps.inziteaudio) + path, images: [{ url, width, height }] } };
 }

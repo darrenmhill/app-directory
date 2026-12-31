@@ -1,12 +1,21 @@
 import { KaraokeDemo } from "../demos";
-import { Landing, landingMetadata, type Pitch } from "../landing";
+import { Landing, type Pitch } from "../landing";
+import { landingMetadata } from "../metadata";
 
 export const generateMetadata = () =>
-  landingMetadata("InziteAudio: turn the music on your Mac into karaoke", "InziteAudio fades the singer out of the music on your Mac while it plays, and moves the key to suit your voice.", "/karaoke", "mixer");
+  landingMetadata({
+    title: "InziteAudio: karaoke and vocal remover for Mac, live",
+    about: "Take the vocals out of songs on your Mac while they play, in Spotify, Apple Music or your browser, and change the key to suit your voice.",
+    path: pitch.path,
+    share: pitch.share,
+    shareAlt: "InziteAudio: take out the singer, take the mic",
+    keywords: ["karaoke Mac app", "vocal remover Mac", "remove vocals from a song", "Spotify karaoke Mac", "change the key of a song", "stem splitter", "backing tracks"],
+  });
 
 /** For those who come to sing or play along. */
 const pitch: Pitch = {
   path: "/karaoke",
+  share: "share-karaoke.jpg",
   title: <>Take out the singer. <span className="text-(--ia-accent)">Take the mic.</span></>,
   intro: "InziteAudio fades the vocals out of the music on your Mac while it plays. No special karaoke versions to hunt for: play a song in Spotify, Apple Music or your browser, pull down one fader, and sing.",
   picture: "mixer",

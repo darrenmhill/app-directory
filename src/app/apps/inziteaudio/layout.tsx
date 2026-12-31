@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { apps, appUrl } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
@@ -8,7 +8,16 @@ import { DownloadButton } from "./download-button";
 const app = apps.inziteaudio;
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { metadataBase: new URL(appUrl(app)) };
+const files = `/apps/${app.slug}`;
+export const metadata: Metadata = {
+  metadataBase: new URL(appUrl(app)),
+  applicationName: app.name,
+  icons: {
+    icon: [{ url: `${files}/icon-96.png`, sizes: "96x96", type: "image/png" }, { url: `${files}/icon.svg`, type: "image/svg+xml" }],
+    apple: { url: `${files}/apple-touch-icon.png`, sizes: "180x180" },
+  },
+};
+export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f3f7f8" }, { media: "(prefers-color-scheme: dark)", color: "#0b222a" }] };
 
 export default async function InziteAudioLayout({ children }: { children: React.ReactNode }) {
   const home = await basePath(app);

@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
-import { appUrl, apps } from "@/lib/apps";
+import { apps } from "@/lib/apps";
 import { MessageForm } from "@/components/message-form";
+import { pageMetadata } from "../metadata";
 
 const app = apps.inziteaudio;
-export const metadata: Metadata = { alternates: { canonical: `${appUrl(apps.inziteaudio)}/support` }, title: { absolute: "InziteAudio support" }, description: "Help, feedback and problem reports for InziteAudio." };
+export const metadata = pageMetadata({ title: "InziteAudio support", description: "Help, feedback and problem reports for InziteAudio.", path: "/support" });
 
 const help = [
   ["There is no sound, or nothing is converted", "Open System Settings, then Privacy & Security, then Screen & System Audio Recording, and allow InziteAudio. Then switch it off and on again."],

@@ -1,12 +1,21 @@
 import { TuningDemo } from "./demos";
-import { Landing, landingMetadata, type Pitch } from "./landing";
+import { Landing, type Pitch } from "./landing";
+import { landingMetadata } from "./metadata";
 
 export const generateMetadata = () =>
-  landingMetadata("InziteAudio: hear your Mac at 432 Hz", "InziteAudio retunes the music on your Mac from 440 Hz to 432 Hz as it plays, app by app, without changing its speed.", "", "dashboard");
+  landingMetadata({
+    title: "InziteAudio: 440 Hz to 432 Hz converter for Mac, live",
+    about: "Hear Spotify, Apple Music and everything else on your Mac at 432 Hz as it plays, without changing its speed.",
+    path: pitch.path,
+    share: pitch.share,
+    shareAlt: "InziteAudio: your music at 432 Hz, live",
+    keywords: ["432 Hz converter", "440 Hz to 432 Hz", "432 Hz music", "432 Hz Mac app", "432 Hz Spotify", "retune music"],
+  });
 
 /** For those who come for the tuning. */
 const pitch: Pitch = {
   path: "",
+  share: "share-tuning.jpg",
   title: <>Your music, retuned to <span className="whitespace-nowrap text-(--ia-accent)">432 Hz</span>. Live.</>,
   intro: "InziteAudio sits between your apps and your speakers and gently lowers the pitch of whatever is playing. Spotify, Safari, your own files. Same song, same speed, new tuning.",
   picture: "dashboard",

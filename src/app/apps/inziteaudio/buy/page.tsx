@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-import { appUrl, apps, length, priceText } from "@/lib/apps";
+import { apps, length, priceText } from "@/lib/apps";
 import { withTerms } from "@/lib/apps/terms";
 import { basePath } from "@/lib/apps/base";
+import { pageMetadata } from "../metadata";
 
-export const metadata: Metadata = { alternates: { canonical: `${appUrl(apps.inziteaudio)}/buy` }, title: { absolute: "Buy InziteAudio" }, description: "A licence for InziteAudio." };
+export const metadata = pageMetadata({ title: "Buy InziteAudio", description: "A licence for InziteAudio.", path: "/buy" });
 
 export default async function BuyPage() {
   const app = await withTerms(apps.inziteaudio), price = priceText(app.pricePence), term = length(app.licenceDays);
