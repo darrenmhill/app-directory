@@ -55,6 +55,20 @@ export function chargeFacts(c: Stripe.Charge): ChargeFacts {
   return { id: c.id, paymentIntentId: idOf(c.payment_intent), amountPence: c.amount, refundedPence: c.amount_refunded };
 }
 
+/**
+ * Ends a subscription now. One that has already ended, or is gone, counts as done; any
+ * other failure is thrown, because the customer would go on being billed.
+ */
+export async function cancelSubscription(stripe: Stripe, id: string): Promise<void> {
+  try {
+    await stripe.subscriptions.cancel(id);
+  } catch (err) {
+    if (!(err instanceof Stripe.errors.StripeInvalidRequestError)) throw err;
+    if (err.code === "resource_missing") return;
+    if ((await stripe.subscriptions.retrieve(id)).status !== "canceled") throw err;
+  }
+}
+
 // Page rendering waits for this one, so it gives up quickly.
 const WHILE_RENDERING = { timeout: 3000, maxNetworkRetries: 0 };
 
@@ -115,9 +129,7 @@ function adapter(stripe: Stripe, webhookSecret: string): StripeApi {
       await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
     },
 
-    async cancelNow(subscriptionId) {
-      await stripe.subscriptions.cancel(subscriptionId);
-    },
+    cancelNow: (subscriptionId) => cancelSubscription(stripe, subscriptionId),
   };
 }
 

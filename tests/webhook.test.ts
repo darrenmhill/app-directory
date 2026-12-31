@@ -146,13 +146,23 @@ test("a full refund revokes and cancels, and a later renewal leaves it revoked",
   assert.deepEqual([l.isRevoked, l.renewal], [true, "ended"]);
 });
 
-test("a refund is found by the payment intent, and a failed cancel doesn't stop it", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("a refund is found by the payment intent", async () => {
   const cancelled: string[] = [];
-  const api = fakeStripe({ cancelNow: async (id) => { cancelled.push(id); throw new Error("already cancelled"); } });
+  const api = fakeStripe({ cancelNow: async (id) => void cancelled.push(id) });
   await handleEvent(paid(), api, recorder().send);
   await handleEvent(refunded(1199, { id: "ch_other" }), api, recorder().send);
   assert.equal((await licence()).isRevoked, true);
+  assert.deepEqual(cancelled, ["sub_1"]);
+});
+
+test("a cancel that fails is passed on, with the refund recorded, and done when Stripe tries again", async () => {
+  await handleEvent(paid(), fakeStripe(), recorder().send);
+  const down = fakeStripe({ cancelNow: async () => { throw new Error("Stripe can't be reached"); } });
+  await assert.rejects(handleEvent(refunded(1199), down, recorder().send), /can't be reached/);
+  const l = await licence(), p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([l.isRevoked, l.renewal, p.status, p.refundedPence], [true, "ended", "refunded", 1199]);
+  const cancelled: string[] = [];
+  await handleEvent(refunded(1199), fakeStripe({ cancelNow: async (id) => void cancelled.push(id) }), recorder().send);
   assert.deepEqual(cancelled, ["sub_1"]);
 });
 

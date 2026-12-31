@@ -106,11 +106,8 @@ async function chargeRefunded(charge: ChargeFacts, api: StripeApi) {
   // Done again on a repeat, in case it failed part way.
   const { id, stripeSubscriptionId } = payment.licence;
   await prisma.licence.update({ where: { id }, data: { isRevoked: true, renewal: "ended" } });
-  if (stripeSubscriptionId) {
-    await api.cancelNow(stripeSubscriptionId).catch((err) => {
-      console.error(`[Stripe] ${stripeSubscriptionId} not cancelled after a refund:`, err instanceof Error ? err.message : err);
-    });
-  }
+  // Fails if Stripe can't cancel, so that the event comes again: it would go on billing.
+  if (stripeSubscriptionId) await api.cancelNow(stripeSubscriptionId);
 }
 
 /** Throws when the work couldn't be done, so that Stripe sends the event again. */

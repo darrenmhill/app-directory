@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 
-import { chargeFacts, dashboardUrl, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, dashboardUrl, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -78,4 +78,24 @@ test("there is no Stripe without both keys, and events must be signed", () => {
   };
   assert.equal(api.event(raw, sign("whsec_x")).id, "evt_1");
   assert.throws(() => api.event(raw, sign("whsec_other")));
+});
+
+test("cancelling succeeds when there is nothing left to cancel, and only then", async () => {
+  const invalid = (code?: string) => new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", code, message: "no" });
+  const stripe = (failure: Error, status: string) => ({
+    subscriptions: {
+      cancel: async () => { throw failure; },
+      retrieve: async () => ({ status }),
+    },
+  }) as unknown as Stripe;
+  await cancelSubscription(stripe(invalid("resource_missing"), "active"), "sub_1");
+  await cancelSubscription(stripe(invalid(), "canceled"), "sub_1");
+  for (const failure of [
+    invalid(),
+    new Stripe.errors.StripeConnectionError({ message: "offline" } as never),
+    new Stripe.errors.StripeRateLimitError({ type: "rate_limit_error", message: "slow down" } as never),
+    new Stripe.errors.StripePermissionError({ type: "invalid_request_error", message: "no permission" } as never),
+  ]) {
+    await assert.rejects(cancelSubscription(stripe(failure, "active"), "sub_1"), (err) => err === failure);
+  }
 });
