@@ -38,3 +38,10 @@ App:
 ## Left to the builder
 
 Admin box layout in the style of the existing releases page; Swift naming.
+
+## Version checks (owner decision 31 Dec 2026)
+
+Policy: `MAJOR.MINOR.PATCH`. Major only for a major release (stay `1.x.x` until then); minor for new features (patch back to 0); patch for bug fixes. The choice between minor and patch stays the owner's; the code checks form and order only.
+
+- **Admin upload** (`addRelease` in `src/lib/releases.ts`): refuse when the manifest version is not `^\d+\.\d+\.\d+$` (no leading zeros except `0`), with "The version must be like 1.2.3."; refuse when it is not higher (numeric compare, part by part) than the highest version already uploaded for the app, published or not, with "Version <v> is not higher than <newest>."
+- **`release.sh`** (InziteAudio repo): before building, read `CFBundleShortVersionString`; stop with the same two messages when it is not `MAJOR.MINOR.PATCH`, or not higher than the newest version the site has (`GET /api/apps/inziteaudio/update` gives the newest **published** one; the admin upload check covers unpublished uploads). If the site cannot be reached, warn and continue, since the upload check still applies.
