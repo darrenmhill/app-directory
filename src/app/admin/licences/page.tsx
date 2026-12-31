@@ -171,11 +171,11 @@ export default function LicencesPage() {
                       <button className={small} onClick={() => act(l, { action: "new-key" }, "Make a new key? The old one stops working.")}>New key</button>
                       {l.isRevoked
                         ? <button className={small} onClick={() => act(l, { action: "restore" })}>Restore</button>
-                        : <button className={`${small} text-red-700`} onClick={() => act(l, { action: "revoke" }, `Revoke the licence of ${l.email}? The app stops within a day, or two weeks if that Mac is offline.`)}>Revoke</button>}
-                      {l.stripeSubscriptionId && (l.renewal === "active" || l.renewal === "past_due") && (
+                        : <button className={`${small} text-red-700`} onClick={() => act(l, { action: "revoke" }, `Revoke the licence of ${l.email}? The app stops within a day, or two weeks if that Mac is offline.${l.stripeSubscriptionId ? " This does not stop Stripe billing. Use Cancel now for that." : ""}`)}>Revoke</button>}
+                      {l.stripeSubscriptionId && !l.isRevoked && (l.renewal === "active" || l.renewal === "past_due") && (
                         <button className={small} onClick={() => act(l, { action: "stop-renewal" }, `Turn off renewal for ${l.email}? The licence keeps working until ${day(l.expiresAt)}.`, "Renewal turned off in Stripe. The licence updates when Stripe confirms it.")}>Turn off renewal</button>
                       )}
-                      {l.stripeSubscriptionId && l.renewal !== "ended" && !l.isRevoked && (
+                      {l.stripeSubscriptionId && l.renewal !== "ended" && (
                         <button className={`${small} text-red-700`} onClick={() => act(l, { action: "cancel-now" }, "Cancel now? The licence stops working today and nothing is refunded.")}>Cancel now</button>
                       )}
                     </div>
