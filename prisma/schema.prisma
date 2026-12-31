@@ -82,9 +82,44 @@ model Licence {
   keyEmailedAt         DateTime?
   keyEmailError        String    @default("")
   payments             Payment[]
+  keyLinks             KeyLink[]
+  notices              LicenceNotice[]
 
   @@index([app, expiresAt])
   @@index([stripeSubscriptionId])
+}
+
+// A one-time link from an email to a page that shows a key.
+model KeyLink {
+  id        String    @id @default(cuid())
+  licenceId String
+  licence   Licence   @relation(fields: [licenceId], references: [id], onDelete: Cascade)
+  // deliver or lost
+  purpose   String
+  // Of the token in the link, which is never stored
+  tokenHash String    @unique
+  // The key of a delivery, encrypted, until it has been shown
+  keyCipher String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([licenceId])
+}
+
+// An email that told a customer what happened to their key.
+model LicenceNotice {
+  id        String    @id @default(cuid())
+  licenceId String
+  licence   Licence   @relation(fields: [licenceId], references: [id], onDelete: Cascade)
+  // revoked, restored or reissued
+  kind      String
+  keyEnd    String
+  sentAt    DateTime?
+  error     String    @default("")
+  createdAt DateTime  @default(now())
+
+  @@index([licenceId, createdAt])
 }
 
 // A paid Stripe invoice: a copy, so that the admin panel needn't ask Stripe.

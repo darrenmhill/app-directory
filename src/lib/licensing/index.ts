@@ -46,6 +46,8 @@ async function checkKey({ app, device, nonce, version = "" }: Question, key: str
     // One at a time for each licence, so that two computers can't both take the last place.
     await db.$queryRaw(Prisma.sql`SELECT "id" FROM "Licence" WHERE "id" = ${found.id} FOR UPDATE`);
     const licence = await db.licence.findUniqueOrThrow({ where: { id: found.id }, include: { activations: true } });
+    // The key may have been replaced while this waited.
+    if (licence.keyHash !== hashKey(key)) return { problem: "unknown-key" };
     if (licence.app !== app.slug) return { problem: "other-app" };
     if (licence.isRevoked) return { problem: "revoked" };
     if (licence.expiresAt <= now) return { problem: "expired", endedAt: seconds(licence.expiresAt) };
@@ -124,9 +126,9 @@ export async function renew(id: string, days?: number, now = new Date()) {
 }
 
 /** For a lost key. The old one stops working. */
-export async function replaceKey(id: string): Promise<string> {
-  const licence = await prisma.licence.findUniqueOrThrow({ where: { id } });
+export async function replaceKey(id: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const licence = await db.licence.findUniqueOrThrow({ where: { id } });
   const key = makeKey(findApp(licence.app)?.keyPrefix ?? "IZ");
-  await prisma.licence.update({ where: { id }, data: { keyHash: hashKey(key), keyEnd: tidyKey(key).slice(-5) } });
+  await db.licence.update({ where: { id }, data: { keyHash: hashKey(key), keyEnd: tidyKey(key).slice(-5) } });
   return key;
 }
