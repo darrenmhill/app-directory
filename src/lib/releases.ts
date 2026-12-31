@@ -11,6 +11,24 @@ const contents = z.object({
 });
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+/** The three numbers of a version like 1.2.3, or null for anything else. */
+export function parseVersion(v: string): [number, number, number] | null {
+  const parts = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(v);
+  return parts && [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+}
+
+/** Negative, zero or positive as a is lower than, the same as or higher than b. Both must be valid. */
+export function compareVersions(a: string, b: string): number {
+  const x = parseVersion(a)!, y = parseVersion(b)!;
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
+/** The highest version uploaded for an app, published or not. Older ones written differently don't count. */
+async function highestVersion(app: string): Promise<string | undefined> {
+  const stored = await prisma.release.findMany({ where: { app }, select: { version: true } });
+  return stored.map((r) => r.version).filter((v) => parseVersion(v)).sort(compareVersions).pop();
+}
+
 /**
  * Keeps a new version, not yet shown to anyone. The .update file is one signed line and then
  * the archive. Only the app itself can judge the signature.
@@ -26,6 +44,9 @@ export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, upd
   }
   if (data.app !== app) return { error: `This update is for ${data.app}.` };
   if (data.size !== archive.length || data.sha256 !== hash(archive) || data.disk !== hash(disk)) return { error: "The two files don’t belong together." };
+  if (!parseVersion(data.version)) return { error: "The version must be like 1.2.3." };
+  const highest = await highestVersion(app);
+  if (highest && compareVersions(data.version, highest) <= 0) return { error: `Version ${data.version} is not higher than ${highest}.` };
   if (await prisma.release.findUnique({ where: { app_build: { app, build: data.build } }, select: { id: true } })) return { error: `Build ${data.build} is here already.` };
   const { version, build, notes } = data;
   return prisma.release.create({ data: { app, version, build, notes, size: disk.length, disk, archive, manifest }, select: { id: true } });
