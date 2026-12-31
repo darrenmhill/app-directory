@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { z } from "zod";
-import { apps } from "@/lib/apps";
+import { apps, type AppInfo } from "@/lib/apps";
 import { prisma } from "@/lib/prisma";
 
 export const MOST_BYTES = 9 * 1024 * 1024;
@@ -34,6 +34,11 @@ export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, upd
 /** The newest one that is out, without its files. */
 export const newestRelease = (app: string) =>
   prisma.release.findFirst({ where: { app, isPublished: true }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
+
+/** The version people get now: the newest published release's, or the one the app was listed with. */
+export async function currentVersion(app: AppInfo): Promise<string> {
+  return (await newestRelease(app.slug))?.version ?? app.version;
+}
 
 /** The disk image of the newest version, or the archive of one version for an update. */
 export async function releaseFile(app: string, build?: number): Promise<Response> {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { apps, appUrl, length } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { withTerms } from "@/lib/apps/terms";
+import { currentVersion } from "@/lib/releases";
 import { CountryPrice } from "./country-price";
 import { DownloadButton } from "./download-button";
 import dashboard from "./pictures/dashboard.png";
@@ -101,7 +102,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
         applicationCategory: "MultimediaApplication",
         operatingSystem: "macOS 14.2 or later",
         processorRequirements: "Apple silicon",
-        softwareVersion: app.version,
+        softwareVersion: await currentVersion(app),
         url: page,
         downloadUrl: `${appUrl(app)}/download`,
         image: file("icon-512.png"),

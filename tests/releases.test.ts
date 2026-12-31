@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, beforeEach, test } from "node:test";
-import { addRelease, newestRelease, releaseFile } from "../src/lib/releases";
+import { addRelease, currentVersion, newestRelease, releaseFile } from "../src/lib/releases";
+import { apps } from "../src/lib/apps";
 import { prisma } from "../src/lib/prisma";
 
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
@@ -37,4 +38,11 @@ test("files that don't belong together are refused", async () => {
   }
   await addRelease("inziteaudio", disk, update(manifest(1)));
   assert.ok("error" in (await addRelease("inziteaudio", disk, update(manifest(1)))));
+});
+
+test("the version people get now is the newest published release's, or the listed one", async () => {
+  assert.equal(await currentVersion(apps.inziteaudio), apps.inziteaudio.version);
+  for (const build of [10, 11, 12]) assert.ok("id" in (await addRelease("inziteaudio", disk, update(manifest(build)))));
+  await prisma.release.updateMany({ where: { build: { lt: 12 } }, data: { isPublished: true } });
+  assert.equal(await currentVersion(apps.inziteaudio), "1.11");
 });
