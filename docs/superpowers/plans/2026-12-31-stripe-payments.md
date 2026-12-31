@@ -253,13 +253,13 @@ Spec: `docs/superpowers/specs/2026-12-31-key-links-design.md` (wins over the fir
   export async function makeLink(licenceId: string, purpose: "deliver" | "lost", key?: string, now?: Date): Promise<string>; // returns the raw token; "deliver" requires key (stored encrypted)
   export type LinkView = { state: "ready"; purpose: "deliver" | "lost"; appName: string; keyEnd: string } | { state: "gone" };
   export async function viewLink(token: string, now?: Date): Promise<LinkView>;   // read-only
-  export async function useLink(token: string, now?: Date): Promise<{ key: string; licenceId: string; oldKeyEnd: string | null } | null>; // atomic; null = gone/revoked
+  export async function spendLink(token: string, now?: Date): Promise<{ key: string; licenceId: string; oldKeyEnd: string | null } | null>; // atomic; null = gone/revoked
   export async function reissue(licenceId: string): Promise<{ key: string; oldKeyEnd: string }>; // replaceKey + delete all activations, in one transaction
   export function sealKey(key: string, linkId: string): string;  export function openKey(sealed: string, linkId: string): string; // AES-256-GCM, KEY_LINK_SECRET
   ```
-- `useLink` for "deliver" returns the decrypted key and sets `keyCipher` to null; for "lost" it calls `reissue` and returns the new key with `oldKeyEnd`. Both set `usedAt`. "gone" = unknown token, used, expired, or licence revoked.
+- `spendLink` for "deliver" returns the decrypted key and sets `keyCipher` to null; for "lost" it calls `reissue` and returns the new key with `oldKeyEnd`. Both set `usedAt`. "gone" = unknown token, used, expired, or licence revoked.
 
-- [ ] **Step 1: Failing tests:** `sealKey`/`openKey` round-trip; `openKey` with another link ID or a changed byte throws; without `KEY_LINK_SECRET` `sealKey` throws `KEY_LINK_SECRET is not set`. DB: deliver link → `viewLink` ready (no change to the row), `useLink` returns the key once, second `useLink` null, `keyCipher` null after use; expired (`now` past 72 h) → gone; lost link (1 h) → `useLink` returns a new key that `check()` accepts, the old key gets `unknown-key`, activations count 0, `oldKeyEnd` = old last 5; revoked licence → gone; two concurrent `useLink` on one token → exactly one non-null; stored `tokenHash` is not the token.
+- [ ] **Step 1: Failing tests:** `sealKey`/`openKey` round-trip; `openKey` with another link ID or a changed byte throws; without `KEY_LINK_SECRET` `sealKey` throws `KEY_LINK_SECRET is not set`. DB: deliver link → `viewLink` ready (no change to the row), `spendLink` returns the key once, second `spendLink` null, `keyCipher` null after use; expired (`now` past 72 h) → gone; lost link (1 h) → `spendLink` returns a new key that `check()` accepts, the old key gets `unknown-key`, activations count 0, `oldKeyEnd` = old last 5; revoked licence → gone; two concurrent `spendLink` on one token → exactly one non-null; stored `tokenHash` is not the token.
 - [ ] **Step 2: Run** → FAIL. **Step 3:** schema + `npx prisma generate && npx prisma db push` (test DB). **Step 4: Implement.** **Step 5: Run** → PASS; full `npm test`. **Step 6: Commit** — "One-time key links".
 
 ### Task 10: Emails carry links, never keys; licence notices
@@ -293,12 +293,12 @@ Spec: `docs/superpowers/specs/2026-12-31-key-links-design.md` (wins over the fir
 - Test: `tests/lost-key.test.ts`
 
 **Interfaces:**
-- Consumes: `viewLink`, `useLink`, `makeLink`, `notify`, `mailer`, `readJson`, `SlidingLimit`, `getClientKey`, `passesTurnstile`.
+- Consumes: `viewLink`, `spendLink`, `makeLink`, `notify`, `mailer`, `readJson`, `SlidingLimit`, `getClientKey`, `passesTurnstile`.
 - Produces: `export async function requestLostKey(request: Request, deps: { send: Mailer; perEmail: SlidingLimit; perVisitor: SlidingLimit; turnstileSecret?: string }): Promise<Response>`; the route calls it with module-level `new SlidingLimit(3, HOUR)` ×2 and `mailer`.
 - Page copy (exact): ready deliver — heading `Your InziteAudio key`, button `Show my key`; ready lost — heading `Make a new key`, text `Your old key ending in ABCDE will stop working, and your Macs will need the new key.`, button `Make my new key`; shown — the key in a monospace box with a Copy button and `Keep it safe. This page won't show it again.`; gone — `This link has already been used or has expired.` + link `Ask for a new key` → `<path>/support#lost-key`. Lost-key form: label `Email address on the licence`, button `Send me a link`, answer `If a licence uses this address, we have sent it a link.`
 - Lost-key email: subject `Your new <app> key link`; body `Someone asked for a new <app> key. If it was you, open the link for your licence within 1 hour. If it was not you, ignore this email; nothing changes.` then one line per licence `<app>, key ending in ABCDE: <link>`.
 
-- [ ] **Step 1: Failing tests:** `requestLostKey`: unknown address → 200 same answer, no email; known → one email with one link per active licence, none for revoked or expired ones; 4th request for one address in an hour → same 200 answer, no email; 4th from one visitor → 429 `Too many requests. Please try again in an hour.`; Turnstile failure → 400 (when a secret is set); non-JSON → 415. `hosts.test.ts`: `/audio/key/abc` rewrites to `/apps/inziteaudio/key/abc`. GET of the page changes nothing (call `viewLink` twice, then `useLink` still works).
+- [ ] **Step 1: Failing tests:** `requestLostKey`: unknown address → 200 same answer, no email; known → one email with one link per active licence, none for revoked or expired ones; 4th request for one address in an hour → same 200 answer, no email; 4th from one visitor → 429 `Too many requests. Please try again in an hour.`; Turnstile failure → 400 (when a secret is set); non-JSON → 415. `hosts.test.ts`: `/audio/key/abc` rewrites to `/apps/inziteaudio/key/abc`. GET of the page changes nothing (call `viewLink` twice, then `spendLink` still works).
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** Page: `export const dynamic = "force-dynamic"`, metadata `robots: { index: false }`, response header `Cache-Control: no-store`; the Server Action returns the key to a client component state, never in the URL. **Step 4: Run** `npm test`, `npm run build` → PASS. **Step 5: Commit** — "Key page and lost-key requests".
 
 ### Task 12: Support link, documentation and final check
