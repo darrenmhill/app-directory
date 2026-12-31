@@ -3,6 +3,7 @@ import { z } from "zod";
 import { apps, findApp } from "@/lib/apps";
 import { setTerms, withTerms } from "@/lib/apps/terms";
 import { verifyAdmin } from "@/lib/auth";
+import { recurringFor } from "@/lib/payments/interval";
 
 const change = z.object({
   app: z.string().refine((a) => !!findApp(a)),
@@ -22,6 +23,9 @@ export async function PUT(request: NextRequest) {
   const parsed = change.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Please check the numbers." }, { status: 400 });
   const { app, ...terms } = parsed.data;
+  if (terms.pricePence !== null && recurringFor(terms.licenceDays) === null) {
+    return NextResponse.json({ error: "For an app on sale, a licence must last 1 to 365 days, or exactly a year." }, { status: 400 });
+  }
   await setTerms(app, terms);
   return NextResponse.json({ ok: true });
 }

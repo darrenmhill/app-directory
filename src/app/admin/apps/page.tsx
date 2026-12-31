@@ -35,7 +35,7 @@ function AppCard({ app }: { app: AppInfo }) {
         <a href={appUrl(app)} className="text-sm text-accent-dark underline underline-offset-2">Open its page</a>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="text-sm text-gray-600">Price in pounds<input name="price" type="number" min={0} max={10000} step={0.01} defaultValue={app.pricePence === null ? "" : app.pricePence / 100} placeholder="Not decided" className={input} /></label>
+        <label className="text-sm text-gray-600">Price before VAT, in pounds<input name="price" type="number" min={0} max={10000} step={0.01} defaultValue={app.pricePence === null ? "" : app.pricePence / 100} placeholder="Not decided" className={input} /></label>
         <label className="text-sm text-gray-600">A licence lasts, in days<input name="licenceDays" type="number" min={1} max={3660} required defaultValue={app.licenceDays} className={input} /></label>
         <label className="text-sm text-gray-600">Free trial, in days<input name="trialDays" type="number" min={1} max={365} required defaultValue={app.trialDays} className={input} /></label>
         <label className="text-sm text-gray-600">Computers for each licence<input name="maxDevices" type="number" min={1} max={50} required defaultValue={app.maxDevices} className={input} /></label>
