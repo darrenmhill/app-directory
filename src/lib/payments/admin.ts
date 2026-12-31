@@ -1,8 +1,8 @@
 // What the admin panel shows of payments, and what it can do with one or with a licence's
 // subscription. Payments are only read from the local copy: the webhook alone changes them.
-import { replaceKey } from "../licensing";
+import { reissueAndSend, revoke } from "../licensing/notices";
 import { prisma } from "../prisma";
-import { deliverKey, type SendKey } from "./key-email";
+import type { SendKey } from "./key-email";
 import { dashboardUrl, type StripeApi } from "./stripe";
 
 export const STATUSES = ["paid", "partly_refunded", "refunded"] as const;
@@ -72,7 +72,7 @@ export async function actOnPayment(id: string, action: "refund" | "send-key", ap
     const { licence } = payment;
     if (!licence) return refuse(409, "This payment has no licence");
     if (licence.isRevoked) return refuse(409, "This licence is revoked.");
-    const emailed = await deliverKey(licence.id, await replaceKey(licence.id), send);
+    const emailed = await reissueAndSend(licence.id, send);
     return Response.json({ ok: true, emailed });
   }
 
@@ -91,7 +91,7 @@ export async function actOnPayment(id: string, action: "refund" | "send-key", ap
 }
 
 /** `api` is null when Stripe is not set up. */
-export async function actOnSubscription(id: string, action: "stop-renewal" | "cancel-now", api: StripeApi | null): Promise<Response> {
+export async function actOnSubscription(id: string, action: "stop-renewal" | "cancel-now", api: StripeApi | null, send: SendKey): Promise<Response> {
   const licence = await prisma.licence.findUnique({ where: { id }, select: { stripeSubscriptionId: true } });
   if (!licence) return refuse(404, "Not found");
   const subscriptionId = licence.stripeSubscriptionId;
@@ -105,6 +105,6 @@ export async function actOnSubscription(id: string, action: "stop-renewal" | "ca
     return refuse(502, `Stripe did not make the change: ${problem}`);
   }
   // A stopped renewal is recorded when Stripe's webhook says so. A cancellation ends the licence at once.
-  if (action === "cancel-now") await prisma.licence.update({ where: { id }, data: { isRevoked: true, renewal: "ended" } });
+  if (action === "cancel-now") await revoke(id, send, { renewal: "ended" });
   return Response.json({ ok: true });
 }

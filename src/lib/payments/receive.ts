@@ -1,7 +1,7 @@
 // Takes Stripe's webhook calls. A 500 makes Stripe send the event again.
 import type Stripe from "stripe";
 import { readCapped } from "../read-json";
-import { mailKey } from "./key-email";
+import { mailer } from "./key-email";
 import type { StripeApi } from "./stripe";
 import type { handleEvent } from "./webhook";
 
@@ -25,7 +25,7 @@ export async function receive(request: Request, api: StripeApi | null, handle: t
   }
 
   try {
-    await handle(event, api, mailKey);
+    await handle(event, api, mailer);
   } catch (err) {
     console.error(`[Stripe] ${event.type} ${event.id} failed:`, err instanceof Error ? err.message : err);
     return refuse(500, "Not processed");

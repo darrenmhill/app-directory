@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, beforeEach, test } from "node:test";
 import type Stripe from "stripe";
 
 import { issue } from "../src/lib/licensing";
-import { deliverKey, keyEmail, type KeyMail } from "../src/lib/payments/key-email";
+import { spendLink } from "../src/lib/licensing/key-link";
+import { deliverKey, type Mailer } from "../src/lib/payments/key-email";
 import type { InvoiceFacts, SubscriptionFacts } from "../src/lib/payments/stripe";
 import { handleEvent } from "../src/lib/payments/webhook";
 import { prisma } from "../src/lib/prisma";
@@ -11,6 +13,7 @@ import { fakeStripe } from "./fake-stripe";
 
 // These empty the tables, so never where real customers are.
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
+process.env.KEY_LINK_SECRET = randomBytes(32).toString("base64");
 
 beforeEach(async () => {
   await prisma.payment.deleteMany();
@@ -40,14 +43,16 @@ const twoYears = async (invoice: Stripe.Invoice) =>
     : invoiceFacts(invoice.id);
 
 function recorder() {
-  const sent: [string, KeyMail][] = [];
-  return { sent, send: async (to: string, mail: KeyMail) => void sent.push([to, mail]) };
+  const sent: [string, Mail][] = [];
+  return { sent, send: async (to: string, mail: Mail) => void sent.push([to, mail]) };
 }
+type Mail = Parameters<Mailer>[1];
+const token = (mail: Mail) => mail.text.match(/\/audio\/key\/([A-Za-z0-9_-]+)/)![1];
 
 const licence = () => prisma.licence.findUniqueOrThrow({ where: { reference: "sub_1" } });
 const counts = async () => [await prisma.licence.count(), await prisma.payment.count()];
 
-async function assertBought(sent: [string, KeyMail][]) {
+async function assertBought(sent: [string, Mail][]) {
   assert.deepEqual(await counts(), [1, 1]);
   const l = await licence();
   assert.deepEqual(
@@ -63,11 +68,11 @@ async function assertBought(sent: [string, KeyMail][]) {
   assert.equal(sent.length, 1);
   const [to, mail] = sent[0];
   assert.equal(to, "a@example.com");
-  assert.ok(mail.key.endsWith(l.keyEnd));
-  assert.deepEqual(
-    [mail.appName, mail.maxDevices, mail.renewsAt, mail.supportUrl],
-    ["InziteAudio", 2, y2028, "https://apps.inzite.com/audio/support"],
-  );
+  assert.equal(mail.subject, "Your InziteAudio licence");
+  for (const part of ["2 Macs", "1 January 2028", "Help: https://apps.inzite.com/audio/support"]) assert.ok(mail.text.includes(part), part);
+  const { key } = (await spendLink(token(mail)))!;
+  assert.ok(key.endsWith(l.keyEnd));
+  assert.ok(!`${mail.subject}\n${mail.text}`.includes(key));
 }
 
 for (const [name, events] of [
@@ -130,10 +135,12 @@ test("an invoice gives only the period it paid for, not the one the subscription
 });
 
 test("a full refund revokes and cancels, and a later renewal leaves it revoked", async () => {
-  const api = fakeStripe({ invoice: twoYears }), { send } = recorder();
+  const api = fakeStripe({ invoice: twoYears }), { sent, send } = recorder();
   await handleEvent(paid("in_1"), api, send);
   await handleEvent(refunded(1199), api, send);
   await handleEvent(refunded(1199), api, send);
+  assert.deepEqual(sent.map(([, mail]) => mail.subject), ["Your InziteAudio licence", "Your InziteAudio key has been stopped"]);
+  assert.equal(await prisma.licenceNotice.count({ where: { kind: "revoked" } }), 1);
   let l = await licence();
   assert.deepEqual([l.isRevoked, l.renewal], [true, "ended"]);
   const p = await prisma.payment.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
@@ -215,7 +222,7 @@ test("a key email that fails is recorded, and the licence stays", async (t) => {
   // Sent again later, as the admin panel will.
   const { sent, send } = recorder();
   assert.equal(await deliverKey(l.id, "IA-AAAAA", send), true);
-  assert.equal(sent[0][1].key, "IA-AAAAA");
+  assert.equal((await spendLink(token(sent[0][1])))?.key, "IA-AAAAA");
   assert.deepEqual([(await licence()).keyEmailError, (await licence()).keyEmailedAt !== null], ["", true]);
   assert.equal(await deliverKey(l.id, "IA-AAAAA", async () => { throw new Error(); }), false);
   assert.equal((await licence()).keyEmailedAt, null);
@@ -272,18 +279,4 @@ test("issue() twice at once with one reference makes one licence and one key", a
     assert.equal(made.filter((m) => m.key).length, 1);
     assert.equal(new Set(made.map((m) => m.id)).size, 1);
   }
-});
-
-test("the key email says what the buyer needs", () => {
-  const mail: KeyMail = {
-    appName: "InziteAudio", key: "IA-ABCDE-FGHJK", maxDevices: 2, renewsAt: y2028,
-    portalUrl: "https://billing.example.com/p/login", supportUrl: "https://apps.inzite.com/audio/support",
-  };
-  const address = { from: "shop@example.com", to: "a@example.com" };
-  const { subject, text, to, html } = keyEmail(mail, address);
-  assert.deepEqual([subject, to, html], ["Your InziteAudio licence key", "a@example.com", undefined]);
-  for (const part of ["IA-ABCDE-FGHJK", "2 Macs", "1 January 2028", mail.portalUrl!, mail.supportUrl]) assert.ok(String(text).includes(part), part);
-  const plain = String(keyEmail({ ...mail, maxDevices: 1, renewsAt: null, portalUrl: null }, address).text);
-  assert.match(plain, /1 Mac\b/);
-  assert.doesNotMatch(plain, /renews|null|billing/);
 });

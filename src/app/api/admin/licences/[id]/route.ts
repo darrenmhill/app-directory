@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdmin } from "@/lib/auth";
-import { renew, replaceKey } from "@/lib/licensing";
+import { renew } from "@/lib/licensing";
+import { notify, reissueAndSend, revoke } from "@/lib/licensing/notices";
 import { actOnSubscription } from "@/lib/payments/admin";
+import { mailer } from "@/lib/payments/key-email";
 import { stripeApi } from "@/lib/payments/stripe";
 import { prisma } from "@/lib/prisma";
 
@@ -28,21 +30,26 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id } = await params;
   const parsed = change.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Validation failed" }, { status: 400 });
-  if (!(await prisma.licence.findUnique({ where: { id }, select: { id: true } }))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const licence = await prisma.licence.findUnique({ where: { id }, select: { email: true } });
+  if (!licence) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const c = parsed.data;
   switch (c.action) {
     case "renew":
       await renew(id, c.days);
       break;
     case "revoke":
-    case "restore":
-      await prisma.licence.update({ where: { id }, data: { isRevoked: c.action === "revoke" } });
+      await revoke(id, mailer);
       break;
+    case "restore": {
+      const { count } = await prisma.licence.updateMany({ where: { id, isRevoked: true }, data: { isRevoked: false } });
+      if (count) await notify(id, "restored", (await prisma.licence.findUniqueOrThrow({ where: { id } })).keyEnd, mailer);
+      break;
+    }
     case "stop-renewal":
     case "cancel-now":
-      return actOnSubscription(id, c.action, stripeApi());
+      return actOnSubscription(id, c.action, stripeApi(), mailer);
     case "new-key":
-      return NextResponse.json({ ok: true, key: await replaceKey(id) });
+      return NextResponse.json({ ok: true, emailed: await reissueAndSend(id, mailer), email: licence.email });
     case "remove-device":
       await prisma.activation.deleteMany({ where: { id: c.activation, licenceId: id } });
       break;

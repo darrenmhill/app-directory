@@ -58,7 +58,7 @@ export default function PaymentsPage() {
     try {
       const { emailed } = await adminFetch<{ emailed?: boolean }>(`/api/admin/payments/${p.id}`, "POST", { action });
       if (action === "refund") setNotice("Refund sent to Stripe. The table updates when Stripe confirms it.");
-      else if (emailed) setNotice("New key emailed.");
+      else if (emailed) setNotice(`A new key was made and a link was emailed to ${p.licence?.email}.`);
       else setError("New key made, but the email failed. Use Send key again.");
       await load();
     } catch (e) {

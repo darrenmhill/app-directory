@@ -4,6 +4,7 @@
 import type Stripe from "stripe";
 import { findApp } from "../apps";
 import { issue } from "../licensing";
+import { revoke } from "../licensing/notices";
 import { prisma } from "../prisma";
 import { deliverKey, type SendKey } from "./key-email";
 import { chargeFacts, type ChargeFacts, type Renewal, type StripeApi, type SubscriptionFacts } from "./stripe";
@@ -87,7 +88,7 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
   });
 }
 
-async function chargeRefunded(charge: ChargeFacts, api: StripeApi) {
+async function chargeRefunded(charge: ChargeFacts, api: StripeApi, send: SendKey) {
   const include = { licence: true };
   const payment =
     (await prisma.payment.findFirst({ where: { stripeChargeId: charge.id }, include })) ??
@@ -105,7 +106,7 @@ async function chargeRefunded(charge: ChargeFacts, api: StripeApi) {
 
   // Done again on a repeat, in case it failed part way.
   const { id, stripeSubscriptionId } = payment.licence;
-  await prisma.licence.update({ where: { id }, data: { isRevoked: true, renewal: "ended" } });
+  await revoke(id, send, { renewal: "ended" });
   // Fails if Stripe can't cancel, so that the event comes again: it would go on billing.
   if (stripeSubscriptionId) await api.cancelNow(stripeSubscriptionId);
 }
@@ -125,6 +126,6 @@ export async function handleEvent(event: Stripe.Event, api: StripeApi, send: Sen
       // Final, so there is nothing to ask.
       return setRenewal(event.data.object.id, "ended");
     case "charge.refunded":
-      return chargeRefunded(chargeFacts(event.data.object), api);
+      return chargeRefunded(chargeFacts(event.data.object), api, send);
   }
 }

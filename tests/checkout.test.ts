@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, beforeEach, test } from "node:test";
 import type Stripe from "stripe";
 
 import { apps, appUrl } from "../src/lib/apps";
 import { setTerms } from "../src/lib/apps/terms";
-import { checkoutParams, startCheckout } from "../src/lib/payments/checkout";
+import { checkoutParams, isSellable, startCheckout } from "../src/lib/payments/checkout";
 import { prisma } from "../src/lib/prisma";
 import { SlidingLimit } from "../src/lib/sliding-limit";
 import { fakeStripe } from "./fake-stripe";
@@ -15,7 +16,10 @@ const app = apps.inziteaudio, HOUR = 3600_000;
 const terms = { pricePence: 999, trialDays: 7, licenceDays: 365, maxDevices: 2 };
 const form = "application/x-www-form-urlencoded";
 
+const secret = randomBytes(32).toString("base64");
+
 beforeEach(async () => {
+  process.env.KEY_LINK_SECRET = secret;
   await prisma.appTerms.deleteMany();
 });
 after(async () => {
@@ -70,6 +74,17 @@ test("what isn't on sale isn't found", async () => {
   assert.equal((await startCheckout(post(), "nothing", api, limit())).status, 404);
   for (const unsellable of [{ pricePence: null }, { licenceDays: 730 }]) {
     await setTerms(app.slug, { ...terms, ...unsellable });
+    assert.equal((await startCheckout(post(), app.slug, api, limit())).status, 404);
+  }
+  assert.deepEqual(api.calls, []);
+});
+
+test("without the key link secret nothing is on sale, as no key could be sent", async () => {
+  const api = fakeStripe();
+  for (const value of [undefined, ""]) {
+    if (value === undefined) delete process.env.KEY_LINK_SECRET;
+    else process.env.KEY_LINK_SECRET = value;
+    assert.equal(isSellable({ ...app, pricePence: 999 }), false);
     assert.equal((await startCheckout(post(), app.slug, api, limit())).status, 404);
   }
   assert.deepEqual(api.calls, []);

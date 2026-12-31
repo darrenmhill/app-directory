@@ -42,12 +42,13 @@ const patch = (id: string, body: unknown) =>
   PATCH(new NextRequest(`https://apps.inzite.com/api/admin/licences/${id}`, { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
 const answer = async (response: Response) => [response.status, await response.json()];
 const actions = ["stop-renewal", "cancel-now"] as const;
+const noMail = async () => assert.fail("no email is sent");
 
 test("turning off renewal asks Stripe and leaves the licence for the webhook", async () => {
   const licence = await subscribed();
   const stopped: string[] = [];
   const api = fakeStripe({ stopRenewal: async (id) => void stopped.push(id) });
-  assert.deepEqual(await answer(await actOnSubscription(licence.id, "stop-renewal", api)), [200, { ok: true }]);
+  assert.deepEqual(await answer(await actOnSubscription(licence.id, "stop-renewal", api, noMail)), [200, { ok: true }]);
   assert.deepEqual(api.calls, ["stopRenewal"]);
   assert.deepEqual(stopped, ["sub_1"]);
   assert.deepEqual(await stored(licence.id), licence);
@@ -57,7 +58,7 @@ test("cancel now ends the subscription and revokes the licence", async () => {
   const licence = await subscribed();
   const cancelled: string[] = [];
   const api = fakeStripe({ cancelNow: async (id) => void cancelled.push(id) });
-  assert.deepEqual(await answer(await actOnSubscription(licence.id, "cancel-now", api)), [200, { ok: true }]);
+  assert.deepEqual(await answer(await actOnSubscription(licence.id, "cancel-now", api, async () => {})), [200, { ok: true }]);
   assert.deepEqual(api.calls, ["cancelNow"]);
   assert.deepEqual(cancelled, ["sub_1"]);
   const now = await stored(licence.id);
@@ -70,7 +71,7 @@ test("a failure in Stripe says why and changes nothing", async (t) => {
   const fail = async () => { throw new Error("Stripe is down."); };
   const api = fakeStripe({ stopRenewal: fail, cancelNow: fail });
   for (const action of actions) {
-    assert.deepEqual(await answer(await actOnSubscription(licence.id, action, api)), [502, { error: "Stripe did not make the change: Stripe is down." }], action);
+    assert.deepEqual(await answer(await actOnSubscription(licence.id, action, api, noMail)), [502, { error: "Stripe did not make the change: Stripe is down." }], action);
   }
   assert.deepEqual(await stored(licence.id), licence);
 });
@@ -80,7 +81,7 @@ test("a licence made by hand has no subscription to act on", async () => {
   const before = await stored(id);
   const api = fakeStripe();
   for (const action of actions) {
-    assert.deepEqual(await answer(await actOnSubscription(id, action, api)), [409, { error: "This licence has no Stripe subscription." }], action);
+    assert.deepEqual(await answer(await actOnSubscription(id, action, api, noMail)), [409, { error: "This licence has no Stripe subscription." }], action);
   }
   assert.deepEqual(api.calls, []);
   assert.deepEqual(await stored(id), before);

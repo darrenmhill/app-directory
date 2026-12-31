@@ -63,9 +63,10 @@ export default function LicencesPage() {
     setError("");
     setNotice("");
     try {
-      const { key } = await adminFetch<{ key?: string }>(`/api/admin/licences/${l.id}`, "PATCH", body);
-      if (key) setFresh({ key, email: l.email });
-      setNotice(done);
+      // Only "New key" says whether it emailed
+      const { emailed, email } = await adminFetch<{ emailed?: boolean; email?: string }>(`/api/admin/licences/${l.id}`, "PATCH", body);
+      if (emailed === false) setError(`A new key was made, but the email to ${email} failed. Use New key to try again.`);
+      else setNotice(emailed ? `A new key was made and a link was emailed to ${email}.` : done);
       await load();
     } catch (e) {
       setError((e as Error).message);

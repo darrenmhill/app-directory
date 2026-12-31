@@ -2,6 +2,7 @@ import Link from "next/link";
 import { apps, length, priceText } from "@/lib/apps";
 import { withTerms } from "@/lib/apps/terms";
 import { basePath } from "@/lib/apps/base";
+import { isSellable } from "@/lib/payments/checkout";
 import { recurringFor } from "@/lib/payments/interval";
 import { stripeApi } from "@/lib/payments/stripe";
 import { CountryPrice } from "../country-price";
@@ -19,7 +20,7 @@ const problems: Record<string, string> = {
 export default async function BuyPage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; problem?: string | string[] }> }) {
   const app = await withTerms(apps.inziteaudio), price = priceText(app.pricePence), term = length(app.licenceDays);
   const recurring = recurringFor(app.licenceDays);
-  const onSale = stripeApi() !== null && app.pricePence !== null && recurring !== null;
+  const onSale = stripeApi() !== null && isSellable(app);
   const { country, problem } = await searchParams;
   const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
   return (
@@ -36,7 +37,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
         <>
           <CountryPrice app={app} query={country} />
           <p className="mt-6 leading-relaxed text-(--ia-soft)">
-            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at this price until you cancel. You can cancel at any time.
+            Renews every {recurring!.interval === "year" ? "year" : recurring!.interval_count === 1 ? "day" : `${recurring!.interval_count} days`} at this price until you cancel. You can cancel at any time.
           </p>
           <form method="post" action={`/api/apps/${app.slug}/checkout`} className="mt-4">
             <label className="flex items-start gap-3 leading-relaxed">

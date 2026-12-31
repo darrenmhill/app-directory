@@ -3,7 +3,7 @@ import { test } from "node:test";
 import Stripe from "stripe";
 
 import { POST } from "../src/app/api/stripe/webhook/route";
-import { mailKey } from "../src/lib/payments/key-email";
+import { mailer } from "../src/lib/payments/key-email";
 import { receive } from "../src/lib/payments/receive";
 import { handleEvent } from "../src/lib/payments/webhook";
 import { fakeStripe } from "./fake-stripe";
@@ -38,7 +38,7 @@ test("a signed event is handled once", async () => {
   const { calls, handle } = recorder();
   assert.deepEqual(await answer(await receive(post(payload), api, handle)), [200, { received: true }]);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], [JSON.parse(payload), api, mailKey]);
+  assert.deepEqual(calls[0], [JSON.parse(payload), api, mailer]);
 });
 
 test("a missing, wrong or stale signature is refused", async () => {

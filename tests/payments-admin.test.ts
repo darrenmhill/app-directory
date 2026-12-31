@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, beforeEach, mock, test } from "node:test";
 import { NextRequest } from "next/server";
 
 import { GET } from "../src/app/api/admin/payments/route";
 import { POST } from "../src/app/api/admin/payments/[id]/route";
 import { issue } from "../src/lib/licensing";
+import { spendLink } from "../src/lib/licensing/key-link";
 import { actOnPayment, listPayments, netOf } from "../src/lib/payments/admin";
-import type { KeyMail } from "../src/lib/payments/key-email";
+import type { Mailer } from "../src/lib/payments/key-email";
 import { prisma } from "../src/lib/prisma";
 import { createSessionToken } from "../src/lib/session-token";
 import { fakeStripe } from "./fake-stripe";
@@ -15,6 +17,7 @@ import { fakeStripe } from "./fake-stripe";
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
 
 process.env.COOKIE_SECRET = "test-secret";
+process.env.KEY_LINK_SECRET = randomBytes(32).toString("base64");
 delete process.env.STRIPE_SECRET_KEY;
 delete process.env.STRIPE_WEBHOOK_SECRET;
 
@@ -153,19 +156,21 @@ test("a refund that Stripe refuses says why", async (t) => {
   assert.deepEqual(await answer(await actOnPayment(payment.id, "refund", api, unused)), [502, { error: "Stripe did not make the refund: Charge has already been refunded." }]);
 });
 
-test("send key again replaces the key and emails it", async () => {
+test("send key again replaces the key and emails a link to it", async () => {
   const licenceId = await licence();
   const payment = await pay({ licenceId });
   const before = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
-  const sent: [string, KeyMail][] = [];
+  const sent: [string, Parameters<Mailer>[1]][] = [];
   const response = await actOnPayment(payment.id, "send-key", null, async (to, mail) => void sent.push([to, mail]));
   assert.deepEqual(await answer(response), [200, { ok: true, emailed: true }]);
   const now = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
   assert.notEqual(now.keyHash, before.keyHash);
   assert.ok(now.keyEmailedAt);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0][0], "a@example.com");
-  assert.equal(sent[0][1].key.replaceAll("-", "").slice(-5), now.keyEnd);
+  assert.deepEqual(sent.map(([to, mail]) => [to, mail.subject]), [["a@example.com", "Your InziteAudio licence"], ["a@example.com", "A new InziteAudio key was made"]]);
+  assert.ok(sent[1][1].text.includes(`ending in ${before.keyEnd} `));
+  const { key } = (await spendLink(sent[0][1].text.match(/\/key\/([A-Za-z0-9_-]+)/)![1]))!;
+  assert.equal(key.replaceAll("-", "").slice(-5), now.keyEnd);
+  for (const [, mail] of sent) assert.ok(!`${mail.subject}\n${mail.text}`.includes(key));
 });
 
 test("send key again says when the email failed", async (t) => {

@@ -36,6 +36,11 @@ export function checkoutParams(app: AppInfo, consentAt: Date): Stripe.Checkout.S
   };
 }
 
+/** Whether it can be sold: a price, a licence length Stripe can bill, and a way to send the key. */
+export function isSellable(app: AppInfo): boolean {
+  return app.pricePence !== null && recurringFor(app.licenceDays) !== null && !!process.env.KEY_LINK_SECRET;
+}
+
 const refuse = (status: number) => new Response(null, { status });
 const seeOther = (url: string) => new Response(null, { status: 303, headers: { Location: url } });
 
@@ -46,7 +51,7 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
   if (!body) return refuse(413);
 
   const found = findApp(slug), app = found && (await withTerms(found));
-  if (!app || app.pricePence === null || !recurringFor(app.licenceDays)) return refuse(404);
+  if (!app || !isSellable(app)) return refuse(404);
 
   const back = (problem: string) => seeOther(`${appUrl(app)}/buy?problem=${problem}`);
   if (!api) return back("unavailable");
