@@ -6,7 +6,7 @@ import { newestRelease } from "@/lib/releases";
 export async function DownloadButton({ app, small = false }: { app: AppInfo; small?: boolean }) {
   const size = small ? "px-4 py-2 text-sm" : "px-7 py-3.5 text-lg";
   if (!(await newestRelease(app.slug))) {
-    return <span className={`inline-block rounded-full border border-white/25 font-semibold text-[#b9cdd1] ${size}`}>Download opens soon</span>;
+    return <span className={`inline-block rounded-full border border-(--ia-line-strong) font-semibold text-(--ia-soft) ${size}`}>Download opens soon</span>;
   }
   return (
     <a

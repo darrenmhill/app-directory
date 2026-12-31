@@ -47,7 +47,7 @@ export default function AdminLayout({
             <Link href="/admin" className="text-lg md:text-xl font-bold">
               Admin
             </Link>
-            {[["/admin", "Projects"], ["/admin/licences", "Licences"], ["/admin/messages", "Messages"], ["/admin/releases", "Releases"]].map(([href, title]) => (
+            {[["/admin", "Projects"], ["/admin/licences", "Licences"], ["/admin/support", "Support"], ["/admin/releases", "Releases"]].map(([href, title]) => (
               <Link
                 key={href}
                 href={href}

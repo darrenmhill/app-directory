@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 const kinds = [["support", "I need help"], ["problem", "Something is broken"], ["feedback", "I have an idea"]] as const;
-const field = "mt-1.5 w-full rounded-lg bg-black/25 px-3.5 py-2.5 text-white ring-1 ring-white/20 placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-accent";
+const field = "mt-1.5 w-full rounded-lg bg-(--ia-field) px-3.5 py-2.5 text-(--ia-text) ring-1 ring-(--ia-line-strong) placeholder:text-(--ia-faint) focus:outline-none focus:ring-2 focus:ring-accent";
 
 export function MessageForm({ app }: { app: string }) {
   const [state, setState] = useState<"writing" | "sending" | "sent">("writing");
@@ -27,14 +27,14 @@ export function MessageForm({ app }: { app: string }) {
 
   if (state === "sent") {
     return (
-      <div role="status" className="self-start rounded-2xl bg-white/5 p-8 ring-1 ring-white/10">
+      <div role="status" className="self-start rounded-2xl bg-(--ia-panel) p-8 ring-1 ring-(--ia-line)">
         <h2 className="text-2xl font-bold">Thank you</h2>
-        <p className="mt-3 text-[#b9cdd1]">Your message has arrived. If you gave an email address, we will answer there.</p>
+        <p className="mt-3 text-(--ia-soft)">Your message has arrived. If you gave an email address, we will answer there.</p>
       </div>
     );
   }
   return (
-    <form onSubmit={send} className="self-start rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 sm:p-8">
+    <form onSubmit={send} className="self-start rounded-2xl bg-(--ia-panel) p-6 ring-1 ring-(--ia-line) sm:p-8">
       <h2 className="text-2xl font-bold">Write to us</h2>
       <div className="mt-6 space-y-5">
         <label className="block text-sm font-medium">What is it about?
@@ -52,11 +52,11 @@ export function MessageForm({ app }: { app: string }) {
           <label className="block text-sm font-medium">Mac and macOS (optional)<input name="system" maxLength={80} placeholder="M2 Air, macOS 15" className={field} /></label>
         </div>
         <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px]" />
-        {error && <p role="alert" className="text-sm text-[#ff9d98]">{error}</p>}
+        {error && <p role="alert" className="text-sm text-(--ia-error)">{error}</p>}
         <button disabled={state === "sending"} className="rounded-full bg-accent px-6 py-3 font-semibold text-[#06181e] hover:bg-accent-hover disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
           {state === "sending" ? "Sending…" : "Send"}
         </button>
-        <p className="text-xs leading-relaxed text-[#8fa9ae]">We use what you write only to answer you and to improve the app.</p>
+        <p className="text-xs leading-relaxed text-(--ia-faint)">We use what you write only to answer you and to improve the app.</p>
       </div>
     </form>
   );

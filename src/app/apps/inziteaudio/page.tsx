@@ -5,8 +5,11 @@ import { apps } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { DownloadButton } from "./download-button";
 import dashboard from "./pictures/dashboard.png";
+import dashboardLight from "./pictures/dashboard-light.png";
 import mixer from "./pictures/mixer.png";
+import mixerLight from "./pictures/mixer-light.png";
 import songs from "./pictures/songs.png";
+import songsLight from "./pictures/songs-light.png";
 import { PitchPlayer } from "./pitch-player";
 
 const app = apps.inziteaudio;
@@ -19,13 +22,15 @@ export const metadata: Metadata = {
   openGraph: { title: "InziteAudio: hear your Mac at 432 Hz", description, url: "/", images: [{ url: dashboard.src, width: dashboard.width, height: dashboard.height }] },
 };
 
-function Window({ picture, alt, priority = false, sizes }: { picture: StaticImageData; alt: string; priority?: boolean; sizes: string }) {
+/** The app as it looks on a dark or a light Mac, like the page. The one that isn't shown isn't loaded. */
+function Window({ dark, light, alt, isFirst = false, sizes }: { dark: StaticImageData; light: StaticImageData; alt: string; isFirst?: boolean; sizes: string }) {
   return (
-    <div className="overflow-hidden rounded-xl bg-[#1c1c1c] shadow-2xl shadow-black/50 ring-1 ring-white/15">
+    <div className="overflow-hidden rounded-xl bg-(--ia-window) shadow-2xl shadow-(color:--ia-shadow) ring-1 ring-(--ia-line-strong)">
       <div aria-hidden className="flex h-7 items-center gap-1.5 px-3">
         <i className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" /><i className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" /><i className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
       </div>
-      <Image src={picture} alt={alt} priority={priority} sizes={sizes} className="h-auto w-full" />
+      <Image src={dark} alt={alt} fetchPriority={isFirst ? "high" : "auto"} sizes={sizes} className="ia-dark h-auto w-full" />
+      <Image src={light} alt={alt} fetchPriority={isFirst ? "high" : "auto"} sizes={sizes} className="ia-light h-auto w-full" />
     </div>
   );
 }
@@ -57,6 +62,8 @@ const specs: [string, string][] = [
   ["Detection", "Tuning, key, tempo, time signature and chords, live. These are estimates and can be wrong."],
   ["Mixer", "For each app and the master: volume, mute, ten-band equaliser, filters, balance, stereo width, limiter. Solo, scenes and undo."],
   ["Files", "Reads the audio formats macOS reads. Saves Apple Lossless, with titles and artwork, or WAV."],
+  ["Updates", "The app looks for a new version once a day and installs it when you click. You can switch that off."],
+  ["Appearance", "Light and dark, following your Mac."],
   ["Permission", "macOS asks once whether InziteAudio may record system audio. It needs that to hear what it converts."],
 ];
 
@@ -86,27 +93,27 @@ export default async function InziteAudioPage() {
 
       <section className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:pt-16">
         <h1 className="max-w-4xl text-balance text-5xl font-bold leading-[1.03] tracking-tight sm:text-7xl">
-          Your music, retuned to <span className="whitespace-nowrap text-accent">432 Hz</span>. Live.
+          Your music, retuned to <span className="whitespace-nowrap text-(--ia-accent)">432 Hz</span>. Live.
         </h1>
-        <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-[#b9cdd1] sm:text-xl">
+        <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-(--ia-soft) sm:text-xl">
           InziteAudio sits between your apps and your speakers and gently lowers the pitch of whatever is playing. Spotify, Safari, your own files. Same song, same speed, new tuning.
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
           <DownloadButton app={app} />
-          <p className="text-sm leading-relaxed text-[#8fa9ae]">
+          <p className="text-sm leading-relaxed text-(--ia-faint)">
             Free for {app.trialHours} hours. No account, no card.<br />{app.requires}
           </p>
         </div>
         <div className="mt-14">
-          <Window picture={dashboard} priority sizes="(min-width: 1152px) 1112px, 95vw" alt="The dashboard while a song plays: the source at 440 Hz, the output at 432 Hz, the key, the chords of each bar, the tempo and the spectrum" />
+          <Window dark={dashboard} light={dashboardLight} isFirst sizes="(min-width: 1152px) 1112px, 95vw" alt="The dashboard while a song plays: the source at 440 Hz, the output at 432 Hz, the key, the chords of each bar, the tempo and the spectrum" />
         </div>
       </section>
 
-      <section className="bg-[#0f2d37]">
+      <section className="bg-(--ia-band)">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-16 md:grid-cols-2">
           <div>
             <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Hear the difference</h2>
-            <p className="mt-4 max-w-md leading-relaxed text-[#b9cdd1]">
+            <p className="mt-4 max-w-md leading-relaxed text-(--ia-soft)">
               One chord at two tunings. Press play, then switch. It is a small step, 32 hundredths of a semitone. See if you can hear it.
             </p>
           </div>
@@ -119,50 +126,50 @@ export default async function InziteAudioPage() {
           {promises.map(([title, text]) => (
             <div key={title}>
               <h2 className="text-balance text-2xl font-bold leading-snug tracking-tight">{title}</h2>
-              <p className="mt-3 leading-relaxed text-[#b9cdd1]">{text}</p>
+              <p className="mt-3 leading-relaxed text-(--ia-soft)">{text}</p>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="bg-[#0f2d37]">
+      <section className="bg-(--ia-band)">
         <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-24 lg:grid-cols-[1fr_1.1fr]">
           <div>
             <h2 className="text-balance text-4xl font-bold tracking-tight">A mixing desk for your whole Mac</h2>
-            <p className="mt-5 text-lg leading-relaxed text-[#b9cdd1]">
+            <p className="mt-5 text-lg leading-relaxed text-(--ia-soft)">
               Every app gets its own strip: a fader, a ten-band equaliser, filters, balance and width. Bring up a podcast, turn down a browser tab, save it all as a scene and call it back with one click.
             </p>
             <h3 className="mt-10 text-2xl font-bold tracking-tight">Take a song apart while it plays</h3>
-            <p className="mt-3 leading-relaxed text-[#b9cdd1]">
+            <p className="mt-3 leading-relaxed text-(--ia-soft)">
               The AI Mixer splits live music into its parts. Fade out the singer and it is karaoke. Solo the bass and learn the line.
             </p>
-            <p className="mt-4 border-l-2 border-accent/60 pl-4 text-sm leading-relaxed text-[#8fa9ae]">
+            <p className="mt-4 border-l-2 border-accent/60 pl-4 text-sm leading-relaxed text-(--ia-faint)">
               Voice separation works out of the box. The parts shown here need an AI model that you add yourself, for experimental use only. No model comes with the app, and the sound is one to three seconds late with one.
             </p>
           </div>
-          <Window picture={mixer} sizes="(min-width: 1024px) 560px, 95vw" alt="The mixer with a strip for each app, and the AI Mixer with faders for vocals, drums, bass, guitar and piano" />
+          <Window dark={mixer} light={mixerLight} sizes="(min-width: 1024px) 560px, 95vw" alt="The mixer with a strip for each app, and the AI Mixer with faders for vocals, drums, bass, guitar and piano" />
         </div>
       </section>
 
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-24 lg:grid-cols-[1.1fr_1fr]">
         <div className="order-2 lg:order-1">
-          <Window picture={songs} sizes="(min-width: 1024px) 560px, 95vw" alt="A song’s chords, bar by bar, with its key, tuning and tempo" />
+          <Window dark={songs} light={songsLight} sizes="(min-width: 1024px) 560px, 95vw" alt="A song’s chords, bar by bar, with its key, tuning and tempo" />
         </div>
         <div className="order-1 lg:order-2">
           <h2 className="text-balance text-4xl font-bold tracking-tight">Play along with anything</h2>
-          <p className="mt-5 text-lg leading-relaxed text-[#b9cdd1]">
+          <p className="mt-5 text-lg leading-relaxed text-(--ia-soft)">
             See the key, the tempo and the chords while you listen, bar by bar, with a light that flashes on the beat. Every song you hear is kept as a chart, so you can look it up later.
           </p>
-          <p className="mt-4 text-sm leading-relaxed text-[#8fa9ae]">Chords are worked out by listening. Expect a good sketch rather than a perfect score.</p>
+          <p className="mt-4 text-sm leading-relaxed text-(--ia-faint)">Chords are worked out by listening. Expect a good sketch rather than a perfect score.</p>
         </div>
       </section>
 
-      <section className="border-y border-white/10">
+      <section className="border-y border-(--ia-line)">
         <dl className="mx-auto grid max-w-6xl gap-x-12 gap-y-10 px-5 py-20 sm:grid-cols-2 lg:grid-cols-3">
           {more.map(([title, text]) => (
             <div key={title}>
               <dt className="text-lg font-semibold">{title}</dt>
-              <dd className="mt-1.5 leading-relaxed text-[#b9cdd1]">{text}</dd>
+              <dd className="mt-1.5 leading-relaxed text-(--ia-soft)">{text}</dd>
             </div>
           ))}
         </dl>
@@ -170,11 +177,11 @@ export default async function InziteAudioPage() {
 
       <section id="specs" className="mx-auto max-w-6xl scroll-mt-8 px-5 py-24">
         <h2 className="text-4xl font-bold tracking-tight">Tech specs</h2>
-        <dl className="mt-10 divide-y divide-white/10 border-y border-white/10">
+        <dl className="mt-10 divide-y divide-(--ia-line) border-y border-(--ia-line)">
           {specs.map(([name, text]) => (
             <div key={name} className="grid gap-1 py-4 sm:grid-cols-[11rem_1fr] sm:gap-8">
               <dt className="font-semibold">{name}</dt>
-              <dd className="leading-relaxed text-[#b9cdd1]">{text}</dd>
+              <dd className="leading-relaxed text-(--ia-soft)">{text}</dd>
             </div>
           ))}
         </dl>
@@ -198,14 +205,14 @@ export default async function InziteAudioPage() {
 
       <section className="mx-auto max-w-4xl px-5 py-24">
         <h2 className="text-4xl font-bold tracking-tight">Questions</h2>
-        <div className="mt-8 divide-y divide-white/10 border-y border-white/10">
+        <div className="mt-8 divide-y divide-(--ia-line) border-y border-(--ia-line)">
           {questions.map(([question, answer]) => (
             <details key={question} className="group py-5">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold [&::-webkit-details-marker]:hidden">
                 {question}
-                <span aria-hidden className="text-2xl leading-none text-accent transition-transform group-open:rotate-45 motion-reduce:transition-none">+</span>
+                <span aria-hidden className="text-2xl leading-none text-(--ia-accent) transition-transform group-open:rotate-45 motion-reduce:transition-none">+</span>
               </summary>
-              <p className="mt-3 max-w-2xl leading-relaxed text-[#b9cdd1]">{answer}</p>
+              <p className="mt-3 max-w-2xl leading-relaxed text-(--ia-soft)">{answer}</p>
             </details>
           ))}
         </div>

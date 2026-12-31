@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { apps } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
+import { ThemeButton, themeScript } from "./theme";
 import { DownloadButton } from "./download-button";
 
 const app = apps.inziteaudio;
@@ -12,29 +13,33 @@ export const metadata: Metadata = { metadataBase: new URL(`https://${app.host}`)
 export default async function InziteAudioLayout({ children }: { children: React.ReactNode }) {
   const home = await basePath(app);
   return (
-    <div className="flex min-h-screen flex-col bg-[#0b222a] text-[#e8f1f2]">
+    <div className="flex min-h-screen flex-col ia bg-(--ia-page) text-(--ia-text)">
+      <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       <header className="mx-auto flex w-full max-w-6xl items-center gap-6 px-5 py-5">
         <Link href={home || "/"} className="mr-auto rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/apps/inziteaudio/logo-on-dark.svg" alt="InziteAudio" className="h-8 w-auto sm:h-9" />
+          {/* eslint-disable @next/next/no-img-element */}
+          <img src="/apps/inziteaudio/logo-on-dark.svg" alt="InziteAudio" className="ia-dark h-8 w-auto sm:h-9" />
+          <img src="/apps/inziteaudio/logo.svg" alt="InziteAudio" className="ia-light h-8 w-auto sm:h-9" />
+          {/* eslint-enable @next/next/no-img-element */}
         </Link>
-        <nav className="hidden items-center gap-6 text-sm text-[#b9cdd1] md:flex">
-          <Link href={`${home || "/"}#features`} className="hover:text-white">Features</Link>
-          <Link href={`${home || "/"}#specs`} className="hover:text-white">Tech specs</Link>
-          <Link href={`${home || "/"}#licence`} className="hover:text-white">Licence</Link>
-          <Link href={`${home}/support`} className="hover:text-white">Support</Link>
+        <nav className="hidden items-center gap-6 text-sm text-(--ia-soft) md:flex">
+          <Link href={`${home || "/"}#features`} className="hover:text-(--ia-text)">Features</Link>
+          <Link href={`${home || "/"}#specs`} className="hover:text-(--ia-text)">Tech specs</Link>
+          <Link href={`${home || "/"}#licence`} className="hover:text-(--ia-text)">Licence</Link>
+          <Link href={`${home}/support`} className="hover:text-(--ia-text)">Support</Link>
         </nav>
+        <ThemeButton />
         <span className="hidden sm:block"><DownloadButton app={app} small /></span>
       </header>
       <div className="flex-1">{children}</div>
-      <footer className="border-t border-white/10">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-8 text-sm text-[#8fa9ae]">
+      <footer className="border-t border-(--ia-line)">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-8 text-sm text-(--ia-faint)">
           <span className="mr-auto">© {new Date().getFullYear()} Inzite</span>
-          <Link href={`${home}/buy`} className="hover:text-white">Buy a licence</Link>
-          <Link href={`${home}/support`} className="hover:text-white">Support and feedback</Link>
-          <a href="https://inzite.com" className="hover:text-white">More from Inzite</a>
+          <Link href={`${home}/buy`} className="hover:text-(--ia-text)">Buy a licence</Link>
+          <Link href={`${home}/support`} className="hover:text-(--ia-text)">Support and feedback</Link>
+          <a href="https://inzite.com" className="hover:text-(--ia-text)">More from Inzite</a>
         </div>
-        <p className="mx-auto max-w-6xl px-5 pb-8 text-xs leading-relaxed text-[#6f8b91]">
+        <p className="mx-auto max-w-6xl px-5 pb-8 text-xs leading-relaxed text-(--ia-faint)">
           Mac, macOS, Safari and Apple Music are trademarks of Apple Inc. Spotify is a trademark of Spotify AB. InziteAudio is not made or endorsed by either.
         </p>
       </footer>

@@ -49,19 +49,19 @@ export function PitchPlayer() {
     playing?.tones.forEach(({ osc, note }) => osc.frequency.setTargetAtTime(next * 2 ** (note / 12), playing.context.currentTime, 0.03));
   }
 
-  const place = pitch === 440 ? "translate-x-0 bg-[#ec9a4e]" : "translate-x-full bg-accent";
+  const place = pitch === 440 ? "translate-x-0 bg-[#e8766f]" : "translate-x-full bg-accent";
   return (
     <div className="flex flex-wrap items-center gap-5">
       <button
         onClick={isPlaying ? stop : start}
         aria-label={isPlaying ? "Stop the chord" : "Play the chord"}
-        className="grid h-16 w-16 place-items-center rounded-full bg-white text-[#0b222a] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none"
+        className="grid h-16 w-16 place-items-center rounded-full bg-(--ia-text) text-(--ia-page) transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none"
       >
         <svg viewBox="0 0 24 24" className="h-7 w-7" fill="currentColor" aria-hidden>
           {isPlaying ? <path d="M7 5h4v14H7zM13 5h4v14h-4z" /> : <path d="M8 5v14l11-7z" />}
         </svg>
       </button>
-      <div role="radiogroup" aria-label="Pitch of the note A" className="relative grid w-64 grid-cols-2 rounded-full bg-black/30 p-1.5">
+      <div role="radiogroup" aria-label="Pitch of the note A" className="relative grid w-64 grid-cols-2 rounded-full bg-(--ia-field) p-1.5">
         <span aria-hidden className={`absolute inset-y-1.5 left-1.5 w-[calc(50%-0.375rem)] rounded-full transition-[translate,background-color] duration-300 motion-reduce:transition-none ${place}`} />
         {([440, 432] as const).map((hz) => (
           <button
@@ -69,7 +69,7 @@ export function PitchPlayer() {
             role="radio"
             aria-checked={pitch === hz}
             onClick={() => choose(hz)}
-            className={`relative rounded-full py-3 text-lg font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-white ${pitch === hz ? "text-[#06181e]" : "text-[#b9cdd1]"}`}
+            className={`relative rounded-full py-3 text-lg font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-(--ia-text) ${pitch === hz ? "text-[#06181e]" : "text-(--ia-soft)"}`}
           >
             {hz} Hz
           </button>

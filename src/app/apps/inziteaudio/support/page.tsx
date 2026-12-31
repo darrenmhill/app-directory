@@ -21,7 +21,7 @@ export default function SupportPage() {
           {help.map(([title, text]) => (
             <div key={title}>
               <dt className="text-lg font-semibold">{title}</dt>
-              <dd className="mt-1.5 leading-relaxed text-[#b9cdd1]">{text}</dd>
+              <dd className="mt-1.5 leading-relaxed text-(--ia-soft)">{text}</dd>
             </div>
           ))}
         </dl>

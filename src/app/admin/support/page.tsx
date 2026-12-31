@@ -18,7 +18,7 @@ export default function MessagesPage() {
 
   const load = useCallback(async () => {
     try {
-      setMessages(await adminFetch<Message[]>(`/api/admin/messages?${new URLSearchParams({ status, kind })}`));
+      setMessages(await adminFetch<Message[]>(`/api/admin/support?${new URLSearchParams({ status, kind })}`));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -31,7 +31,7 @@ export default function MessagesPage() {
   async function change(m: Message, method: "PATCH" | "DELETE", body?: object) {
     setError("");
     try {
-      await adminFetch(`/api/admin/messages/${m.id}`, method, body);
+      await adminFetch(`/api/admin/support/${m.id}`, method, body);
       await load();
     } catch (e) {
       setError((e as Error).message);

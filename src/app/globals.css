@@ -31,3 +31,32 @@ body {
   color: var(--foreground);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, Helvetica, sans-serif;
 }
+
+/* The InziteAudio pages, light and dark: as the system is, or as chosen on the page. */
+@layer components {
+  .ia {
+    --ia-page: #f3f7f8; --ia-band: #e3edef; --ia-panel: #ffffff; --ia-field: #edf3f4; --ia-window: #f3f7f8;
+    --ia-text: #0f2d37; --ia-soft: #32535b; --ia-faint: #55727a; --ia-accent: #257375; --ia-error: #b3352f;
+    --ia-line: rgb(15 45 55 / 0.12); --ia-line-strong: rgb(15 45 55 / 0.25); --ia-shadow: rgb(15 45 55 / 0.25);
+    color-scheme: light;
+  }
+  .ia .ia-dark { display: none; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-ia-theme="light"]) .ia {
+      --ia-page: #0b222a; --ia-band: #0f2d37; --ia-panel: rgb(255 255 255 / 0.05); --ia-field: rgb(0 0 0 / 0.28); --ia-window: #0b222a;
+      --ia-text: #e8f1f2; --ia-soft: #b9cdd1; --ia-faint: #8fa9ae; --ia-accent: #64b4b4; --ia-error: #ff9d98;
+      --ia-line: rgb(255 255 255 / 0.1); --ia-line-strong: rgb(255 255 255 / 0.22); --ia-shadow: rgb(0 0 0 / 0.5);
+      color-scheme: dark;
+    }
+    html:not([data-ia-theme="light"]) .ia .ia-dark { display: revert-layer; }
+    html:not([data-ia-theme="light"]) .ia .ia-light { display: none; }
+  }
+  html[data-ia-theme="dark"] .ia {
+    --ia-page: #0b222a; --ia-band: #0f2d37; --ia-panel: rgb(255 255 255 / 0.05); --ia-field: rgb(0 0 0 / 0.28); --ia-window: #0b222a;
+    --ia-text: #e8f1f2; --ia-soft: #b9cdd1; --ia-faint: #8fa9ae; --ia-accent: #64b4b4; --ia-error: #ff9d98;
+    --ia-line: rgb(255 255 255 / 0.1); --ia-line-strong: rgb(255 255 255 / 0.22); --ia-shadow: rgb(0 0 0 / 0.5);
+    color-scheme: dark;
+  }
+  html[data-ia-theme="dark"] .ia .ia-dark { display: revert-layer; }
+  html[data-ia-theme="dark"] .ia .ia-light { display: none; }
+}
