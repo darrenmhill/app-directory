@@ -21,6 +21,8 @@ export interface AppInfo extends Terms {
   tagline: string;
   version: string;
   requires: string;
+  /** Apple has checked it, so macOS opens it without a warning. Until then its page explains what to do. */
+  isRegistered: boolean;
   /** The start of its licence keys. */
   keyPrefix: string;
 }
@@ -32,7 +34,8 @@ export const apps: Record<string, AppInfo> = {
     path: "/audio",
     // host: "audio.inzite.com",
     tagline: "Music on your Mac at 432 Hz, or without the singer",
-    version: "1.0",
+    version: "1.0.2",
+    isRegistered: false,
     requires: "macOS 14.2 or later, Apple silicon",
     trialDays: 7,
     licenceDays: 365,

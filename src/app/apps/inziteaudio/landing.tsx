@@ -65,7 +65,7 @@ const specs: [string, string][] = [
 
 // Until the app is signed with an Apple developer account.
 const FIRST_OPENING =
-  "Drag InziteAudio into Applications and open it. macOS will say that it can’t check the app, because this early version isn’t registered with Apple yet. Close that message, open System Settings, then Privacy & Security, scroll down and choose Open Anyway. You do this once. If you would rather wait for the registered version, that is fine too.";
+  "Drag InziteAudio onto Applications and open it from there. macOS will say “InziteAudio” Not Opened, because this early version isn’t registered with Apple yet. Click Done, not Move to Bin. Open System Settings, then Privacy & Security, scroll down to InziteAudio and click Open Anyway. You do this once. When macOS then asks to let InziteAudio record audio, click Allow: it needs that to hear your music. If you would rather wait for the registered version, that is fine too.";
 
 const shared: [string, string][] = [
   ["How do I open it the first time?", FIRST_OPENING],

@@ -1,6 +1,7 @@
 import type { AppInfo } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { newestRelease } from "@/lib/releases";
+import { DownloadLink } from "./first-opening";
 
 /** Says so when there is nothing to download yet, rather than leading nowhere. */
 export async function DownloadButton({ app, small = false }: { app: AppInfo; small?: boolean }) {
@@ -8,12 +9,10 @@ export async function DownloadButton({ app, small = false }: { app: AppInfo; sma
   if (!(await newestRelease(app.slug))) {
     return <span className={`inline-block rounded-full border border-(--ia-line-strong) font-semibold text-(--ia-soft) ${size}`}>Download opens soon</span>;
   }
-  return (
-    <a
-      href={`${await basePath(app)}/download`}
-      className={`inline-block rounded-full bg-accent font-semibold text-[#06181e] transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${size}`}
-    >
-      {small ? "Download" : `Download for Mac`}
-    </a>
-  );
+  const link = {
+    href: `${await basePath(app)}/download`,
+    className: `inline-block rounded-full bg-accent font-semibold text-[#06181e] transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${size}`,
+    children: small ? "Download" : "Download for Mac",
+  };
+  return app.isRegistered ? <a {...link} /> : <DownloadLink {...link} />;
 }
