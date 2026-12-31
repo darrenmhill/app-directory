@@ -71,7 +71,45 @@ model Licence {
   updatedAt   DateTime     @updatedAt
   activations Activation[]
 
+  // These are only set for a licence bought through Stripe.
+  stripeCustomerId     String?
+  // Not @unique: `db push` refuses to add that to a table that exists, which would stop
+  // the deployment. `reference`, the subscription's ID too, already allows only one licence.
+  stripeSubscriptionId String?
+  // active, cancelling, past_due or ended
+  renewal              String?
+  renewsAt             DateTime?
+  keyEmailedAt         DateTime?
+  keyEmailError        String    @default("")
+  payments             Payment[]
+
   @@index([app, expiresAt])
+  @@index([stripeSubscriptionId])
+}
+
+// A paid Stripe invoice: a copy, so that the admin panel needn't ask Stripe.
+model Payment {
+  id                    String   @id @default(cuid())
+  app                   String
+  licenceId             String?
+  licence               Licence? @relation(fields: [licenceId], references: [id], onDelete: SetNull)
+  stripeInvoiceId       String   @unique
+  stripePaymentIntentId String?
+  stripeChargeId        String?
+  email                 String
+  // With VAT
+  amountPence           Int
+  taxPence              Int
+  country               String
+  refundedPence         Int      @default(0)
+  currency              String
+  // new or renewal
+  kind                  String
+  // paid, partly_refunded or refunded
+  status                String   @default("paid")
+  createdAt             DateTime @default(now())
+
+  @@index([app, createdAt])
 }
 
 // A computer a licence is in use on.

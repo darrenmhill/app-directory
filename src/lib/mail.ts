@@ -1,12 +1,13 @@
 import nodemailer from "nodemailer";
-import type { contactEmail } from "./contact";
+import type Mail from "nodemailer/lib/mailer";
 
-/** Sends to CONTACT_EMAIL, which is where answers come from. */
-export async function sendEmail(make: (address: { from: string; to: string }) => ReturnType<typeof contactEmail>) {
+/** Sends to CONTACT_EMAIL, which is where answers come from, unless someone else is named. */
+export async function sendEmail(make: (address: { from: string; to: string }) => Mail.Options, to = process.env.CONTACT_EMAIL) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, CONTACT_EMAIL } = process.env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD || !CONTACT_EMAIL) {
     throw new Error("the SMTP_* and CONTACT_EMAIL variables aren't all set");
   }
+  if (!to) throw new Error("there is no address to send to");
 
   const port = Number(SMTP_PORT) || 587;
   await nodemailer
@@ -23,5 +24,5 @@ export async function sendEmail(make: (address: { from: string; to: string }) =>
       disableFileAccess: true,
       disableUrlAccess: true,
     })
-    .sendMail(make({ from: SMTP_USER, to: CONTACT_EMAIL }));
+    .sendMail(make({ from: SMTP_USER, to }));
 }

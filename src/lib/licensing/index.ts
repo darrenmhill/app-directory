@@ -86,25 +86,33 @@ export async function issue(order: Order, now = new Date()): Promise<{ id: strin
   const known = findApp(order.app);
   if (!known) throw new Error("There is no such app");
   const app = await withTerms(known);
+  const withReference = () => prisma.licence.findUnique({ where: { reference: order.reference }, select: { id: true } });
   if (order.reference) {
-    const old = await prisma.licence.findUnique({ where: { reference: order.reference }, select: { id: true } });
+    const old = await withReference();
     if (old) return { id: old.id, key: null };
   }
   const key = makeKey(app.keyPrefix);
-  const licence = await prisma.licence.create({
-    data: {
-      app: app.slug,
-      keyHash: hashKey(key),
-      keyEnd: tidyKey(key).slice(-5),
-      email: order.email,
-      name: order.name ?? "",
-      expiresAt: new Date(now.getTime() + (order.days ?? app.licenceDays) * DAY),
-      maxDevices: order.maxDevices ?? app.maxDevices,
-      reference: order.reference,
-      note: order.note ?? "",
-    },
-  });
-  return { id: licence.id, key };
+  const data = {
+    app: app.slug,
+    keyHash: hashKey(key),
+    keyEnd: tidyKey(key).slice(-5),
+    email: order.email,
+    name: order.name ?? "",
+    expiresAt: new Date(now.getTime() + (order.days ?? app.licenceDays) * DAY),
+    maxDevices: order.maxDevices ?? app.maxDevices,
+    reference: order.reference,
+    note: order.note ?? "",
+  };
+  try {
+    const licence = await prisma.licence.create({ data });
+    return { id: licence.id, key };
+  } catch (err) {
+    // Another call with this reference made it in the meantime.
+    if (!order.reference || !(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+    const old = await withReference();
+    if (!old) throw err;
+    return { id: old.id, key: null };
+  }
 }
 
 /** Another year from the day it ends, or from today if that is past. */
