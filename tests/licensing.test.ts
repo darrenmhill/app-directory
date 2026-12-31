@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { createPublicKey, randomBytes, verify } from "node:crypto";
+import { after, beforeEach, test } from "node:test";
+
+import { apps } from "../src/lib/apps";
+import { check, issue, release, renew, replaceKey, OFFLINE_DAYS } from "../src/lib/licensing";
+import { publicKey, signingKey } from "../src/lib/licensing/pass";
+import { prisma } from "../src/lib/prisma";
+
+// These empty the tables, so never where real customers are.
+if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
+process.env.LICENCE_PRIVATE_KEY ??= randomBytes(32).toString("base64");
+const app = apps.inziteaudio, other = { ...app, slug: "another" };
+const device = (n: number) => n.toString(16).padStart(64, "0"), nonce = "abcdefghijklmnop";
+const start = new Date("2027-01-01T10:00:00Z"), hours = (n: number) => new Date(start.getTime() + n * 3600_000), days = (n: number) => hours(24 * n);
+
+/** Reads a pass as an app does: only if the signature is right. */
+function open(answer: object) {
+  assert.ok("pass" in answer && typeof answer.pass === "string", JSON.stringify(answer));
+  const [body, signature] = answer.pass.split(".");
+  assert.ok(verify(null, Buffer.from(body), createPublicKey(signingKey()), Buffer.from(signature, "base64url")));
+  return JSON.parse(Buffer.from(body, "base64url").toString());
+}
+
+beforeEach(async () => {
+  await prisma.licence.deleteMany();
+  await prisma.trial.deleteMany();
+});
+after(() => prisma.$disconnect());
+
+test("a trial lasts 24 hours from the first use, once for each computer and app", async () => {
+  const pass = open(await check({ app, device: device(1), nonce }, start));
+  assert.deepEqual([pass.kind, pass.until, pass.refresh, pass.nonce, pass.device, pass.app], ["trial", hours(24).getTime() / 1000, pass.until, nonce, device(1), "inziteaudio"]);
+  assert.equal(open(await check({ app, device: device(1), nonce }, hours(23))).until, pass.until);
+  assert.deepEqual(await check({ app, device: device(1), nonce }, hours(24)), { problem: "trial-over", endedAt: pass.until });
+  assert.deepEqual(await check({ app, device: device(1), nonce }, days(400)), { problem: "trial-over", endedAt: pass.until });
+  assert.equal(open(await check({ app, device: device(2), nonce }, days(400))).kind, "trial");
+  assert.equal(open(await check({ app: other, device: device(1), nonce }, days(400))).app, "another");
+});
+
+test("a licence lasts a year, on so many computers, and works offline for a while", async () => {
+  const { key } = await issue({ app: "inziteaudio", email: "a@example.com" }, start);
+  assert.match(key!, /^IA(-[2-9A-HJ-NP-Z]{5}){4}$/);
+  const typed = key!.toLowerCase().replaceAll("-", " ");
+  const pass = open(await check({ app, device: device(1), nonce, key: typed }, days(1)));
+  assert.deepEqual([pass.kind, pass.until, pass.refresh, pass.key], ["licence", days(365).getTime() / 1000, days(1 + OFFLINE_DAYS).getTime() / 1000, key!.slice(-5)]);
+  // Never past what was paid for.
+  assert.equal(open(await check({ app, device: device(1), nonce, key: key! }, days(360))).refresh, pass.until);
+  open(await check({ app, device: device(2), nonce, key: key! }, days(2)));
+  assert.deepEqual(await check({ app, device: device(3), nonce, key: key! }, days(2)), { problem: "too-many-devices" });
+  assert.equal(await release(app, device(1), key!), true);
+  open(await check({ app, device: device(3), nonce, key: key! }, days(2)));
+  assert.deepEqual(await check({ app, device: device(2), nonce, key: key! }, days(365)), { problem: "expired", endedAt: pass.until });
+});
+
+test("two computers can't both take the last place", async () => {
+  const { key } = await issue({ app: "inziteaudio", email: "a@example.com", maxDevices: 1 }, start);
+  const answers = await Promise.all([1, 2, 3, 4].map((n) => check({ app, device: device(n), nonce, key: key! }, start)));
+  assert.equal(answers.filter((a) => "pass" in a).length, 1);
+});
+
+test("a licence is for one app only", async () => {
+  const { key } = await issue({ app: "inziteaudio", email: "a@example.com" }, start);
+  assert.deepEqual(await check({ app: other, device: device(1), nonce, key: key! }, start), { problem: "other-app" });
+  assert.deepEqual(await check({ app, device: device(1), nonce, key: "IA-22222-22222-22222-22222" }, start), { problem: "unknown-key" });
+  await assert.rejects(issue({ app: "nothing", email: "a@example.com" }));
+});
+
+test("licences can be renewed, revoked and given a new key", async () => {
+  const { id, key } = await issue({ app: "inziteaudio", email: "a@example.com" }, start);
+  // Early: nothing that was paid for is lost. Late: from today.
+  assert.equal((await renew(id, undefined, days(300))).expiresAt.getTime(), days(730).getTime());
+  assert.equal((await renew(id, 10, days(800))).expiresAt.getTime(), days(810).getTime());
+  const fresh = await replaceKey(id);
+  assert.deepEqual(await check({ app, device: device(1), nonce, key: key! }, start), { problem: "unknown-key" });
+  open(await check({ app, device: device(1), nonce, key: fresh }, start));
+  await prisma.licence.update({ where: { id }, data: { isRevoked: true } });
+  assert.deepEqual(await check({ app, device: device(1), nonce, key: fresh }, start), { problem: "revoked" });
+});
+
+test("one payment makes one licence, and no key is stored", async () => {
+  const first = await issue({ app: "inziteaudio", email: "a@example.com", reference: "pay_1" }, start);
+  assert.deepEqual(await issue({ app: "inziteaudio", email: "a@example.com", reference: "pay_1" }, start), { id: first.id, key: null });
+  assert.equal(await prisma.licence.count(), 1);
+  assert.ok(!JSON.stringify(await prisma.licence.findMany()).includes(first.key!.replaceAll("-", "")) && !JSON.stringify(await prisma.licence.findMany()).includes(first.key!));
+  assert.equal(Buffer.from(publicKey(), "base64").length, 32);
+});

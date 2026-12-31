@@ -43,10 +43,20 @@ export default function AdminLayout({
     <div className="min-h-screen bg-background">
       <nav className="bg-primary text-white px-4 py-3 md:px-6 md:py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4 md:gap-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 md:gap-x-6">
             <Link href="/admin" className="text-lg md:text-xl font-bold">
               Admin
             </Link>
+            {[["/admin", "Projects"], ["/admin/licences", "Licences"], ["/admin/messages", "Messages"]].map(([href, title]) => (
+              <Link
+                key={href}
+                href={href}
+                aria-current={pathname === href ? "page" : undefined}
+                className={`text-sm transition-colors hover:text-accent ${pathname === href ? "text-white" : "text-white/60"}`}
+              >
+                {title}
+              </Link>
+            ))}
             <Link
               href="/"
               className="text-sm text-white/60 hover:text-accent transition-colors"

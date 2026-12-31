@@ -27,3 +27,69 @@ model Project {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
+
+// A paid licence for one app. The key itself is never stored, only its hash.
+model Licence {
+  id          String       @id @default(cuid())
+  app         String
+  keyHash     String       @unique
+  keyEnd      String
+  email       String
+  name        String       @default("")
+  expiresAt   DateTime
+  maxDevices  Int          @default(2)
+  isRevoked   Boolean      @default(false)
+  // The payment it came from, so that a repeated message about one makes no second licence.
+  reference   String?      @unique
+  note        String       @default("")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  activations Activation[]
+
+  @@index([app, expiresAt])
+}
+
+// A computer a licence is in use on.
+model Activation {
+  id         String   @id @default(cuid())
+  licenceId  String
+  licence    Licence  @relation(fields: [licenceId], references: [id], onDelete: Cascade)
+  device     String
+  appVersion String   @default("")
+  firstSeen  DateTime @default(now())
+  lastSeen   DateTime @default(now())
+
+  @@unique([licenceId, device])
+}
+
+// The free time each computer gets once for each app.
+model Trial {
+  id         String   @id @default(cuid())
+  app        String
+  device     String
+  startedAt  DateTime @default(now())
+  endsAt     DateTime
+  appVersion String   @default("")
+  lastSeen   DateTime @default(now())
+
+  @@unique([app, device])
+  @@index([app, startedAt])
+}
+
+// What customers write: support, feedback and problems.
+model Message {
+  id         String   @id @default(cuid())
+  app        String
+  kind       String
+  email      String   @default("")
+  name       String   @default("")
+  text       String
+  appVersion String   @default("")
+  system     String   @default("")
+  status     String   @default("open")
+  note       String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt])
+}

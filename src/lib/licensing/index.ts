@@ -1,0 +1,123 @@
+import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
+import { findApp, type AppInfo } from "@/lib/apps";
+import { hashKey, makeKey, tidyKey } from "./keys";
+import { seal, type Pass } from "./pass";
+
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+/** How long a licensed app works without reaching the server. */
+export const OFFLINE_DAYS = 14;
+
+export type Problem = "unknown-key" | "other-app" | "revoked" | "expired" | "too-many-devices" | "trial-over";
+
+export interface Question {
+  app: AppInfo;
+  device: string;
+  nonce: string;
+  key?: string;
+  version?: string;
+}
+export type Answer = { pass: string; kind: Pass["kind"] } | { problem: Problem; endedAt?: number };
+
+const seconds = (d: Date) => Math.floor(d.getTime() / 1000);
+
+/** What an app may do on this computer now. The first question starts its trial. */
+export async function check(q: Question, now = new Date()): Promise<Answer> {
+  return q.key ? checkKey(q, q.key, now) : checkTrial(q, now);
+}
+
+async function checkTrial({ app, device, nonce, version = "" }: Question, now: Date): Promise<Answer> {
+  // The first start counts, whatever is deleted or reinstalled on the computer since.
+  const trial = await prisma.trial.upsert({
+    where: { app_device: { app: app.slug, device } },
+    create: { app: app.slug, device, startedAt: now, endsAt: new Date(now.getTime() + app.trialHours * HOUR), appVersion: version, lastSeen: now },
+    update: { appVersion: version, lastSeen: now },
+  });
+  if (trial.endsAt <= now) return { problem: "trial-over", endedAt: seconds(trial.endsAt) };
+  const until = seconds(trial.endsAt);
+  return { kind: "trial", pass: seal({ v: 1, app: app.slug, device, kind: "trial", until, refresh: until, issued: seconds(now), nonce }) };
+}
+
+async function checkKey({ app, device, nonce, version = "" }: Question, key: string, now: Date): Promise<Answer> {
+  return prisma.$transaction(async (db): Promise<Answer> => {
+    const found = await db.licence.findUnique({ where: { keyHash: hashKey(key) }, select: { id: true } });
+    if (!found) return { problem: "unknown-key" };
+    // One at a time for each licence, so that two computers can't both take the last place.
+    await db.$queryRaw(Prisma.sql`SELECT "id" FROM "Licence" WHERE "id" = ${found.id} FOR UPDATE`);
+    const licence = await db.licence.findUniqueOrThrow({ where: { id: found.id }, include: { activations: true } });
+    if (licence.app !== app.slug) return { problem: "other-app" };
+    if (licence.isRevoked) return { problem: "revoked" };
+    if (licence.expiresAt <= now) return { problem: "expired", endedAt: seconds(licence.expiresAt) };
+    if (licence.activations.some((a) => a.device === device)) {
+      await db.activation.update({ where: { licenceId_device: { licenceId: licence.id, device } }, data: { lastSeen: now, appVersion: version } });
+    } else {
+      if (licence.activations.length >= licence.maxDevices) return { problem: "too-many-devices" };
+      await db.activation.create({ data: { licenceId: licence.id, device, appVersion: version, firstSeen: now, lastSeen: now } });
+    }
+    const until = seconds(licence.expiresAt);
+    const refresh = Math.min(until, seconds(new Date(now.getTime() + OFFLINE_DAYS * DAY)));
+    return { kind: "licence", pass: seal({ v: 1, app: app.slug, device, kind: "licence", until, refresh, issued: seconds(now), nonce, key: licence.keyEnd }) };
+  });
+}
+
+/** Frees this computer's place, to use the licence on another. */
+export async function release(app: AppInfo, device: string, key: string): Promise<boolean> {
+  const { count } = await prisma.activation.deleteMany({ where: { device, licence: { keyHash: hashKey(key), app: app.slug } } });
+  return count > 0;
+}
+
+export interface Order {
+  app: string;
+  email: string;
+  name?: string;
+  days?: number;
+  maxDevices?: number;
+  /** Of the payment. The same one again changes nothing. */
+  reference?: string;
+  note?: string;
+}
+
+/**
+ * Makes a licence for one app. The key is only ever known here: send it to the customer now.
+ * A payment provider's webhook calls this, and `renew` for the next years.
+ */
+export async function issue(order: Order, now = new Date()): Promise<{ id: string; key: string | null }> {
+  const app = findApp(order.app);
+  if (!app) throw new Error("There is no such app");
+  if (order.reference) {
+    const old = await prisma.licence.findUnique({ where: { reference: order.reference }, select: { id: true } });
+    if (old) return { id: old.id, key: null };
+  }
+  const key = makeKey(app.keyPrefix);
+  const licence = await prisma.licence.create({
+    data: {
+      app: app.slug,
+      keyHash: hashKey(key),
+      keyEnd: tidyKey(key).slice(-5),
+      email: order.email,
+      name: order.name ?? "",
+      expiresAt: new Date(now.getTime() + (order.days ?? app.licenceDays) * DAY),
+      maxDevices: order.maxDevices ?? app.maxDevices,
+      reference: order.reference,
+      note: order.note ?? "",
+    },
+  });
+  return { id: licence.id, key };
+}
+
+/** Another year from the day it ends, or from today if that is past. */
+export async function renew(id: string, days?: number, now = new Date()) {
+  const licence = await prisma.licence.findUniqueOrThrow({ where: { id } });
+  const from = Math.max(licence.expiresAt.getTime(), now.getTime());
+  const length = days ?? findApp(licence.app)?.licenceDays ?? 365;
+  return prisma.licence.update({ where: { id }, data: { expiresAt: new Date(from + length * DAY) } });
+}
+
+/** For a lost key. The old one stops working. */
+export async function replaceKey(id: string): Promise<string> {
+  const licence = await prisma.licence.findUniqueOrThrow({ where: { id } });
+  const key = makeKey(findApp(licence.app)?.keyPrefix ?? "IZ");
+  await prisma.licence.update({ where: { id }, data: { keyHash: hashKey(key), keyEnd: tidyKey(key).slice(-5) } });
+  return key;
+}

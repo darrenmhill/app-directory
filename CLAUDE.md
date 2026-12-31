@@ -59,6 +59,16 @@ npx prisma db push   # Push schema changes to database
 | `NEXT_PUBLIC_SITE_DESCRIPTION` | No | Meta/OG description for SEO |
 | `NEXT_PUBLIC_SITE_URL` | No | Absolute origin for canonical URLs, sitemap, OG (falls back to `RAILWAY_PUBLIC_DOMAIN`) |
 
+## Apps, licences and support
+
+- `src/lib/apps/index.ts` lists the apps that are sold here. A new one: an entry there, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`.
+- A licence is for **one app**. `src/lib/licensing`: `check` (what an app asks at `POST /api/licence/check`), `release`, and for a payment webhook `issue` (same `reference` twice makes one licence) and `renew`. Keys are stored only as hashes.
+- Answers are signed (Ed25519) with `LICENCE_PRIVATE_KEY`. Make it once with `npm run licence-key`; the apps hold the public half. **Losing or changing it locks out every app already sold.** Keep a copy somewhere safe.
+- Admin: `/admin/licences`, `/admin/messages` (from the form at `/apps/<slug>/support`).
+- `INZITEAUDIO_DOWNLOAD_URL`: where `/apps/inziteaudio/download` leads. Empty: the page says it opens soon.
+- `npm test` empties tables: it only runs with a `DATABASE_URL` whose database name ends with `_test`.
+- New tables need `npx prisma db push` on the production database; `start.sh` does not do it.
+
 ## Prisma Notes
 
 - Prisma 7 uses driver adapters — the client is initialized with `PrismaPg` in `src/lib/prisma.ts`

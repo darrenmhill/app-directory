@@ -1,0 +1,17 @@
+import type { AppInfo } from "@/lib/apps";
+
+/** Says so when there is nothing to download yet, rather than leading nowhere. */
+export function DownloadButton({ app, small = false }: { app: AppInfo; small?: boolean }) {
+  const size = small ? "px-4 py-2 text-sm" : "px-7 py-3.5 text-lg";
+  if (!process.env[app.downloadVariable]) {
+    return <span className={`inline-block rounded-full border border-white/25 font-semibold text-[#b9cdd1] ${size}`}>Download opens soon</span>;
+  }
+  return (
+    <a
+      href={`/apps/${app.slug}/download`}
+      className={`inline-block rounded-full bg-accent font-semibold text-[#06181e] transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${size}`}
+    >
+      {small ? "Download" : `Download for Mac`}
+    </a>
+  );
+}

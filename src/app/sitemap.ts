@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { apps } from "@/lib/apps";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/site";
 
@@ -24,5 +25,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 1,
     },
+    ...Object.keys(apps).flatMap((slug) =>
+      ["", "/buy", "/support"].map((page) => ({
+        url: `${siteUrl || "http://localhost:3000"}/apps/${slug}${page}`,
+        changeFrequency: "monthly" as const,
+        priority: page ? 0.4 : 0.9,
+      }))
+    ),
   ];
 }

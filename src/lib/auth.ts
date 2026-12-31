@@ -39,7 +39,10 @@ async function verify(token: string): Promise<boolean> {
   if (dotIndex === -1) return false;
   const value = token.substring(0, dotIndex);
   const expected = await sign(value);
-  return safeCompare(token, expected);
+  if (!safeCompare(token, expected)) return false;
+  // Signed with its end, so that a copied cookie doesn't work for ever.
+  const [name, end] = value.split(":");
+  return name === "admin" && Number(end) > Date.now();
 }
 
 export async function login(username: string, password: string): Promise<boolean> {
@@ -62,7 +65,7 @@ export async function login(username: string, password: string): Promise<boolean
 
   if (!usernameMatch || !passwordMatch) return false;
 
-  const token = await sign("admin");
+  const token = await sign(`admin:${Date.now() + COOKIE_MAX_AGE * 1000}`);
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,

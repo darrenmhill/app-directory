@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test tests/*.test.ts",
+    "licence-key": "tsx scripts/licence-key.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.17.2",
