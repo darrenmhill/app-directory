@@ -3,5 +3,5 @@ import { appOnHost, type AppInfo } from ".";
 
 /** What the addresses of an app's pages start with, where this visitor is. */
 export async function basePath(app: AppInfo): Promise<string> {
-  return appOnHost((await headers()).get("host"))?.slug === app.slug ? "" : `/apps/${app.slug}`;
+  return appOnHost((await headers()).get("host"))?.slug === app.slug ? "" : app.path;
 }

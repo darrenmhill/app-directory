@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { appUrl, length, priceText, type AppInfo } from "@/lib/apps";
+import { adminFetch } from "@/lib/admin-fetch";
+
+const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
+
+function AppCard({ app }: { app: AppInfo }) {
+  const [saved, setSaved] = useState(app);
+  const [message, setMessage] = useState<{ text: string; isProblem: boolean } | null>(null);
+  const [isSaving, setSaving] = useState(false);
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const f = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
+    const terms = { pricePence: f.price === "" ? null : Math.round(Number(f.price) * 100), trialDays: Number(f.trialDays), licenceDays: Number(f.licenceDays), maxDevices: Number(f.maxDevices) };
+    setSaving(true);
+    setMessage(null);
+    try {
+      await adminFetch("/api/admin/apps", "PUT", { app: app.slug, ...terms });
+      setSaved({ ...saved, ...terms });
+      setMessage({ text: "Saved. The app’s page shows it now.", isProblem: false });
+    } catch (e) {
+      setMessage({ text: (e as Error).message, isProblem: true });
+    }
+    setSaving(false);
+  }
+
+  return (
+    <form onSubmit={save} className="rounded-xl bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="text-lg font-bold text-gray-900">{app.name}</h2>
+        <p className="mr-auto text-sm text-gray-500">{priceText(saved.pricePence) ?? "No price yet"} for {length(saved.licenceDays)}, free for {length(saved.trialDays)} first</p>
+        <a href={appUrl(app)} className="text-sm text-accent-dark underline underline-offset-2">Open its page</a>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="text-sm text-gray-600">Price in pounds<input name="price" type="number" min={0} max={10000} step={0.01} defaultValue={app.pricePence === null ? "" : app.pricePence / 100} placeholder="Not decided" className={input} /></label>
+        <label className="text-sm text-gray-600">A licence lasts, in days<input name="licenceDays" type="number" min={1} max={3660} required defaultValue={app.licenceDays} className={input} /></label>
+        <label className="text-sm text-gray-600">Free trial, in days<input name="trialDays" type="number" min={1} max={365} required defaultValue={app.trialDays} className={input} /></label>
+        <label className="text-sm text-gray-600">Computers for each licence<input name="maxDevices" type="number" min={1} max={50} required defaultValue={app.maxDevices} className={input} /></label>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-4">
+        <button disabled={isSaving} className="rounded-lg bg-accent-dark px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{isSaving ? "Saving…" : "Save"}</button>
+        {message && <p role={message.isProblem ? "alert" : "status"} className={`text-sm ${message.isProblem ? "text-red-700" : "text-green-700"}`}>{message.text}</p>}
+      </div>
+    </form>
+  );
+}
+
+export default function AppsPage() {
+  const [apps, setApps] = useState<AppInfo[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    adminFetch<AppInfo[]>("/api/admin/apps").then(setApps, (e: Error) => setError(e.message));
+  }, []);
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Apps</h1>
+        <p className="mt-1 text-sm text-gray-500">Each app has its own price and terms. A change counts for new trials and licences. Those that people have already stay as they are.</p>
+      </div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {!apps && !error && <p className="text-gray-500">Loading…</p>}
+      {apps?.map((app) => <AppCard key={app.slug} app={app} />)}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { apps } from "@/lib/apps";
+import { apps, appUrl } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { ThemeButton, themeScript } from "./theme";
 import { DownloadButton } from "./download-button";
@@ -8,7 +8,7 @@ import { DownloadButton } from "./download-button";
 const app = apps.inziteaudio;
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { metadataBase: new URL(`https://${app.host}`) };
+export const metadata: Metadata = { metadataBase: new URL(appUrl(app)) };
 
 export default async function InziteAudioLayout({ children }: { children: React.ReactNode }) {
   const home = await basePath(app);
@@ -23,7 +23,8 @@ export default async function InziteAudioLayout({ children }: { children: React.
           {/* eslint-enable @next/next/no-img-element */}
         </Link>
         <nav className="hidden items-center gap-6 text-sm text-(--ia-soft) md:flex">
-          <Link href={`${home || "/"}#features`} className="hover:text-(--ia-text)">Features</Link>
+          <Link href={home || "/"} className="hover:text-(--ia-text)">432 Hz</Link>
+          <Link href={`${home}/karaoke`} className="hover:text-(--ia-text)">Karaoke</Link>
           <Link href={`${home || "/"}#specs`} className="hover:text-(--ia-text)">Tech specs</Link>
           <Link href={`${home || "/"}#licence`} className="hover:text-(--ia-text)">Licence</Link>
           <Link href={`${home}/support`} className="hover:text-(--ia-text)">Support</Link>
@@ -34,7 +35,9 @@ export default async function InziteAudioLayout({ children }: { children: React.
       <div className="flex-1">{children}</div>
       <footer className="border-t border-(--ia-line)">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-8 text-sm text-(--ia-faint)">
-          <span className="mr-auto">© {new Date().getFullYear()} Inzite</span>
+          <span className="mr-auto">© {new Date().getFullYear()} Inzite Ltd</span>
+          <Link href={home || "/"} className="hover:text-(--ia-text)">432 Hz</Link>
+          <Link href={`${home}/karaoke`} className="hover:text-(--ia-text)">Karaoke</Link>
           <Link href={`${home}/buy`} className="hover:text-(--ia-text)">Buy a licence</Link>
           <Link href={`${home}/support`} className="hover:text-(--ia-text)">Support and feedback</Link>
           <a href="https://inzite.com" className="hover:text-(--ia-text)">More from Inzite</a>

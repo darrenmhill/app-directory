@@ -1,25 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appOnHost, hostRewrites, shortPath } from "../src/lib/apps";
+import { appOnHost, apps, appUrl, routes } from "../src/lib/apps";
 
-const at = "audio.inzite.com";
+const app = apps.inziteaudio, moved = { ...app, host: "audio.inzite.com" };
+
+test("until an app has its own address its pages are under its path", () => {
+  const { rewrites, redirects } = routes({ ...app, host: undefined });
+  assert.ok(rewrites.some((r) => r.source === "/audio" && r.destination === "/apps/inziteaudio"));
+  assert.ok(rewrites.some((r) => r.source === "/audio/karaoke" && r.destination === "/apps/inziteaudio/karaoke"));
+  // The app itself opens the long ones. Files such as the logo stay where they are.
+  assert.ok(redirects.some((r) => r.source === "/apps/inziteaudio/buy" && r.destination === "/audio/buy" && !r.permanent));
+  assert.ok([...rewrites, ...redirects].every((r) => !r.source.includes(":")));
+  assert.equal(appUrl({ ...app, host: undefined }), "https://apps.inzite.com/audio");
+});
+
+test("once it has one, everything leads there", () => {
+  const { rewrites, redirects } = routes(moved);
+  const here = (r: { has?: { value: string }[] }) => r.has?.some((h) => new RegExp(`^${h.value}$`).test("audio.inzite.com"));
+  assert.ok(rewrites.every(here) && rewrites.some((r) => r.source === "/karaoke" && r.destination === "/apps/inziteaudio/karaoke"));
+  assert.ok(redirects.some((r) => here(r) && r.source === "/apps/inziteaudio/buy" && r.destination === "/buy"));
+  for (const source of ["/audio", "/apps/inziteaudio"]) assert.ok(redirects.some((r) => r.missing && r.source === source && r.destination === "https://audio.inzite.com/"));
+  assert.ok(!new RegExp(`^${rewrites[0].has![0].value}$`).test("audioxinzite.com"));
+  assert.equal(appUrl(moved), "https://audio.inzite.com");
+});
 
 test("an app is known by its own address only", () => {
-  assert.equal(appOnHost("AUDIO.inzite.com:443")?.slug, "inziteaudio");
-  for (const host of ["audio.inzite.com.example.org", "localhost:3000", "", null]) assert.equal(appOnHost(host), undefined);
-});
-
-test("its pages are short there", () => {
-  const there = hostRewrites().filter((r) => new RegExp(`^${r.has[0].value}$`).test(at));
-  assert.deepEqual(there.map((r) => [r.source, r.destination]), [
-    ["/", "/apps/inziteaudio"], ["/buy", "/apps/inziteaudio/buy"], ["/support", "/apps/inziteaudio/support"], ["/download", "/apps/inziteaudio/download"],
-  ]);
-  assert.ok(!new RegExp(`^${there[0].has[0].value}$`).test("audioxinzite.com"));
-});
-
-test("the long addresses, which the app opens, lead to them", () => {
-  assert.equal(shortPath(at, "/apps/inziteaudio/buy"), "/buy");
-  assert.equal(shortPath(at, "/apps/inziteaudio/"), "/");
-  for (const path of ["/", "/buy", "/apps/inziteaudio/icon.svg", "/api/licence/check", "/admin/licences"]) assert.equal(shortPath(at, path), null);
-  assert.equal(shortPath("localhost:3000", "/apps/inziteaudio"), null);
+  assert.equal(appOnHost("AUDIO.inzite.com:443", [moved])?.slug, "inziteaudio");
+  for (const host of ["audio.inzite.com.example.org", "localhost:3000", "", null]) assert.equal(appOnHost(host, [moved]), undefined);
 });

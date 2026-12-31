@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { findApp } from "@/lib/apps";
+import { withTerms } from "@/lib/apps/terms";
 import { check } from "@/lib/licensing";
 import { getClientKey } from "@/lib/client-ip";
 import { readJson } from "@/lib/read-json";
@@ -21,6 +22,6 @@ export async function POST(request: NextRequest) {
   const read = await readJson(request, 4096), parsed = question.safeParse(read.ok ? read.body : null);
   const app = findApp(parsed.data?.app);
   if (!parsed.success || !app) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const answer = await check({ ...parsed.data, app });
+  const answer = await check({ ...parsed.data, app: await withTerms(app) });
   return NextResponse.json(answer, { headers: { "Cache-Control": "no-store" } });
 }

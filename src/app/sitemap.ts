@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
-import { appOnHost } from "@/lib/apps";
+import { appOnHost, apps, appUrl, type AppInfo } from "@/lib/apps";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/site";
 
@@ -9,11 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const app = appOnHost((await headers()).get("host"));
   if (app) {
-    return ["", "/buy", "/support"].map((page) => ({
-      url: `https://${app.host}${page || "/"}`,
-      changeFrequency: "monthly" as const,
-      priority: page ? 0.4 : 1,
-    }));
+    return appPages(app);
   }
 
   let lastModified = new Date();
@@ -41,6 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "yearly",
       priority: 0.5,
     },
+    ...Object.values(apps).filter((a) => !a.host).flatMap(appPages),
     ...countsharpPages(origin),
     ...realmquest2Pages(origin),
   ];
@@ -95,4 +92,13 @@ function countsharpPages(origin: string): MetadataRoute.Sitemap {
       },
     })),
   );
+}
+
+// Apps with downloads and licences here, from src/lib/apps
+function appPages(app: AppInfo): MetadataRoute.Sitemap {
+  return ["", "/karaoke", "/buy", "/support"].map((page) => ({
+    url: appUrl(app) + page,
+    changeFrequency: "monthly",
+    priority: page === "/karaoke" || !page ? 0.8 : 0.4,
+  }));
 }

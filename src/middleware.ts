@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { shortPath } from "@/lib/apps";
 
 function addSecurityHeaders(response: NextResponse): NextResponse {
   response.headers.set("X-Content-Type-Options", "nosniff");
@@ -41,11 +40,6 @@ function isFromAnotherSite(request: NextRequest): boolean {
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-
-  const host = request.headers.get("host"), short = shortPath(host, pathname);
-  if (short) {
-    return addSecurityHeaders(NextResponse.redirect(new URL(short + request.nextUrl.search, `https://${host}`), 308));
-  }
 
   // CSRF protection: other websites can't change anything through a visitor's browser
   if (pathname.startsWith("/api/") && isFromAnotherSite(request)) {

@@ -44,6 +44,16 @@ model ContactMessage {
 }
 
 // A paid licence for one app. The key itself is never stored, only its hash.
+// What an app is sold for, where the admin has changed what is in src/lib/apps.
+model AppTerms {
+  app         String   @id
+  pricePence  Int?
+  trialDays   Int
+  licenceDays Int
+  maxDevices  Int
+  updatedAt   DateTime @updatedAt
+}
+
 model Licence {
   id          String       @id @default(cuid())
   app         String

@@ -1,4 +1,5 @@
 [deploy]
+preDeployCommand = ["sh migrate.sh"]
 startCommand = "node server.js"
 healthcheckPath = "/"
 restartPolicyType = "on_failure"

@@ -91,10 +91,12 @@ npx prisma db push   # Push schema changes to database
 ## Apps, licences and support
 
 - `src/lib/apps/index.ts` lists the apps that are sold here. A new one: an entry there, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`.
-- An app can have its own address (`host`, such as `audio.inzite.com`): there its pages are `/`, `/buy`, `/support` and `/download`. The domain has to be added to the same Railway service.
+- An app's pages are in `src/app/apps/<slug>` and are reached at its `path` (InziteAudio: `/audio`, `/audio/karaoke`, `/buy`, `/support`, `/download`). To move it to its own address later, add the domain to the same Railway service and set `host` in `src/lib/apps/index.ts`: everything then redirects there. The API stays at `apps.inzite.com/api`, which sold copies of the app call
+- Price, trial, licence length and number of computers: defaults in `src/lib/apps`, changed for each app at `/admin/apps`. Read them with `withTerms`
+- Releases: `scripts/release.sh` in the app's repo makes a `.dmg` and a `.update`; upload both at `/admin/releases` and publish. The key that signs updates never comes here
 - A licence is for **one app**. `src/lib/licensing`: `check` (what an app asks at `POST /api/licence/check`), `release`, and for a payment webhook `issue` (same `reference` twice makes one licence) and `renew`. Keys are stored only as hashes.
 - Answers are signed (Ed25519) with `LICENCE_PRIVATE_KEY`. Make it once with `npm run licence-key`; the apps hold the public half. **Losing or changing it locks out every app already sold.** Keep a copy somewhere safe.
-- Admin: `/admin/licences`, `/admin/support` (from the form at `/apps/<slug>/support`).
+- Admin: `/admin/licences`, `/admin/support` (from the form at `<path>/support`).
 - Releases: upload the `.dmg` and `.update` files that the app's `scripts/release.sh` makes at `/admin/releases`, then publish. The download button and the app's own updates (`GET /api/apps/<slug>/update`) use the newest published one. Files are in the database. The key that signs updates must **never** be on the server.
 - `npm test` empties tables: it only runs with a `DATABASE_URL` whose database name ends with `_test`.
 - New tables need `npx prisma db push` on the production database; `start.sh` does not do it.
@@ -105,4 +107,4 @@ npx prisma db push   # Push schema changes to database
 - Generated client lives in `src/generated/prisma/` (gitignored)
 - Import from `@/generated/prisma/client`, not `@prisma/client`
 - After schema changes: `npx prisma generate && npx prisma db push`
-- Deploys don't update the live database. Run `prisma db push` against it before releasing a schema change, or GitHub sync and the admin pages will fail while the health check still passes
+- Each deployment runs `migrate.sh` first (`preDeployCommand` in `railway.toml`): `prisma db push` against the live database. If that would lose data it fails, and the old version stays online

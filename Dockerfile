@@ -11,18 +11,22 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate && npm run build
 
+# Only to bring the database up to date before a deployment: see migrate.sh
+FROM base AS tools
+WORKDIR /tools
+COPY package-lock.json ./lock.json
+RUN npm init -y >/dev/null && npm install --no-audit --no-fund $(node -p "const p=require('./lock.json').packages; ['prisma','dotenv'].filter(n=>p['node_modules/'+n]).map(n=>n+'@'+p['node_modules/'+n].version).join(' ')")
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+
 FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
-COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder /app/node_modules/dotenv ./node_modules/dotenv
-COPY --from=builder /app/start.sh ./start.sh
+COPY --from=tools /tools /tools
+COPY --from=builder /app/start.sh /app/migrate.sh ./
 
 EXPOSE 3000
 ENV PORT=3000

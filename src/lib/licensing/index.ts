@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { findApp, type AppInfo } from "@/lib/apps";
+import { withTerms } from "@/lib/apps/terms";
 import { hashKey, makeKey, tidyKey } from "./keys";
 import { seal, type Pass } from "./pass";
 
@@ -82,8 +83,9 @@ export interface Order {
  * A payment provider's webhook calls this, and `renew` for the next years.
  */
 export async function issue(order: Order, now = new Date()): Promise<{ id: string; key: string | null }> {
-  const app = findApp(order.app);
-  if (!app) throw new Error("There is no such app");
+  const known = findApp(order.app);
+  if (!known) throw new Error("There is no such app");
+  const app = await withTerms(known);
   if (order.reference) {
     const old = await prisma.licence.findUnique({ where: { reference: order.reference }, select: { id: true } });
     if (old) return { id: old.id, key: null };
@@ -109,7 +111,7 @@ export async function issue(order: Order, now = new Date()): Promise<{ id: strin
 export async function renew(id: string, days?: number, now = new Date()) {
   const licence = await prisma.licence.findUniqueOrThrow({ where: { id } });
   const from = Math.max(licence.expiresAt.getTime(), now.getTime());
-  const length = days ?? findApp(licence.app)?.licenceDays ?? 365;
+  const app = findApp(licence.app), length = days ?? (app ? (await withTerms(app)).licenceDays : 365);
   return prisma.licence.update({ where: { id }, data: { expiresAt: new Date(from + length * DAY) } });
 }
 
