@@ -8,6 +8,7 @@ test("until an app has its own address its pages are under its path", () => {
   const { rewrites, redirects } = routes({ ...app, host: undefined });
   assert.ok(rewrites.some((r) => r.source === "/audio" && r.destination === "/apps/inziteaudio"));
   assert.ok(rewrites.some((r) => r.source === "/audio/karaoke" && r.destination === "/apps/inziteaudio/karaoke"));
+  assert.ok(rewrites.some((r) => r.source === "/audio/buy/thanks" && r.destination === "/apps/inziteaudio/buy/thanks"));
   // The app itself opens the long ones. Files such as the logo stay where they are.
   assert.ok(redirects.some((r) => r.source === "/apps/inziteaudio/buy" && r.destination === "/audio/buy" && !r.permanent));
   assert.ok([...rewrites, ...redirects].every((r) => !r.source.includes(":")));

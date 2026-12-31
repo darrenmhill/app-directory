@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { after, beforeEach, test } from "node:test";
+import type Stripe from "stripe";
+
+import { apps, appUrl } from "../src/lib/apps";
+import { setTerms } from "../src/lib/apps/terms";
+import { checkoutParams, startCheckout } from "../src/lib/payments/checkout";
+import { prisma } from "../src/lib/prisma";
+import { SlidingLimit } from "../src/lib/sliding-limit";
+import { fakeStripe } from "./fake-stripe";
+
+// These empty the tables, so never where real customers are.
+if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
+const app = apps.inziteaudio, HOUR = 3600_000;
+const terms = { pricePence: 999, trialDays: 7, licenceDays: 365, maxDevices: 2 };
+const form = "application/x-www-form-urlencoded";
+
+beforeEach(async () => {
+  await prisma.appTerms.deleteMany();
+});
+after(async () => {
+  await prisma.appTerms.deleteMany();
+  await prisma.$disconnect();
+});
+
+const post = (body: BodyInit = "consent=yes", headers: Record<string, string> = {}) =>
+  new Request("https://apps.inzite.com/api/apps/inziteaudio/checkout", {
+    method: "POST",
+    headers: { "content-type": form, "x-real-ip": "192.0.2.1", ...headers },
+    body,
+    duplex: "half",
+  } as RequestInit);
+const limit = () => new SlidingLimit(10, HOUR);
+const went = (response: Response) => [response.status, response.headers.get("location")];
+const problem = (name: string) => [303, `${appUrl(app)}/buy?problem=${name}`];
+
+test("Checkout is asked for a subscription at the price before VAT, with tax added", () => {
+  const at = new Date("2027-01-01T10:00:00Z"), params = checkoutParams({ ...app, pricePence: 999 }, at);
+  const metadata = { app: "inziteaudio", consentAt: at.toISOString() };
+  assert.equal(params.mode, "subscription");
+  assert.deepEqual(params.line_items, [
+    { quantity: 1, price_data: { currency: "gbp", unit_amount: 999, tax_behavior: "exclusive", recurring: { interval: "year", interval_count: 1 }, product_data: { name: "InziteAudio licence" } } },
+  ]);
+  assert.equal(params.automatic_tax?.enabled, true);
+  assert.equal(params.billing_address_collection, "required");
+  assert.deepEqual(params.metadata, metadata);
+  assert.deepEqual(params.subscription_data?.metadata, metadata);
+  assert.equal(params.success_url, `${appUrl(app)}/buy/thanks`);
+  assert.equal(params.cancel_url, `${appUrl(app)}/buy`);
+});
+
+test("a buyer who agrees is sent to Checkout, at the terms as they are now", async () => {
+  await setTerms(app.slug, { ...terms, pricePence: 1450, licenceDays: 30 });
+  let asked: Stripe.Checkout.SessionCreateParams | undefined;
+  const api = fakeStripe({ checkout: async (params) => ((asked = params), "https://checkout.stripe.com/c/pay/cs_test_1") });
+  assert.deepEqual(went(await startCheckout(post(), app.slug, api, limit())), [303, "https://checkout.stripe.com/c/pay/cs_test_1"]);
+  const price = asked!.line_items![0].price_data!;
+  assert.deepEqual([price.unit_amount, price.recurring], [1450, { interval: "day", interval_count: 30 }]);
+  assert.ok(Date.now() - Date.parse(String(asked!.metadata!.consentAt)) < 60_000);
+});
+
+test("without the box ticked nobody reaches Checkout", async () => {
+  const api = fakeStripe();
+  for (const body of ["", "consent=no"]) assert.deepEqual(went(await startCheckout(post(body), app.slug, api, limit())), problem("consent"));
+  assert.deepEqual(api.calls, []);
+});
+
+test("what isn't on sale isn't found", async () => {
+  const api = fakeStripe();
+  assert.equal((await startCheckout(post(), "nothing", api, limit())).status, 404);
+  for (const unsellable of [{ pricePence: null }, { licenceDays: 730 }]) {
+    await setTerms(app.slug, { ...terms, ...unsellable });
+    assert.equal((await startCheckout(post(), app.slug, api, limit())).status, 404);
+  }
+  assert.deepEqual(api.calls, []);
+});
+
+test("without Stripe, or when it fails, the buyer is told", async (t) => {
+  assert.deepEqual(went(await startCheckout(post(), app.slug, null, limit())), problem("unavailable"));
+  const logged = t.mock.method(console, "error", () => {});
+  const api = fakeStripe({ checkout: async () => Promise.reject(new Error("Stripe is down")) });
+  assert.deepEqual(went(await startCheckout(post(), app.slug, api, limit())), problem("unavailable"));
+  assert.equal(logged.mock.callCount(), 1);
+});
+
+test("one address can try ten times an hour", async () => {
+  const api = fakeStripe(), shared = limit();
+  for (let i = 0; i < 10; i++) assert.equal((await startCheckout(post(), app.slug, api, shared)).headers.get("location")?.startsWith("https://checkout."), true);
+  assert.deepEqual(went(await startCheckout(post(), app.slug, api, shared)), problem("busy"));
+  assert.equal(api.calls.length, 10);
+  const other = await startCheckout(post(undefined, { "x-real-ip": "192.0.2.2" }), app.slug, api, shared);
+  assert.equal(other.headers.get("location")?.startsWith("https://checkout."), true);
+});
+
+test("only a small form is read", async () => {
+  const api = fakeStripe(), big = `consent=yes&x=${"a".repeat(2048)}`;
+  const stream = new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(big)), c.close()) });
+  assert.equal((await startCheckout(post(big, { "content-length": String(big.length) }), app.slug, api, limit())).status, 413);
+  assert.equal((await startCheckout(post(stream), app.slug, api, limit())).status, 413);
+  assert.equal((await startCheckout(post('{"consent":"yes"}', { "content-type": "application/json" }), app.slug, api, limit())).status, 415);
+  assert.deepEqual(api.calls, []);
+});
