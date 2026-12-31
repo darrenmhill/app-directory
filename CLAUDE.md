@@ -114,9 +114,9 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 - Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`. The webhook does the rest
 - All Stripe access is in `src/lib/payments/stripe.ts`; tests use `tests/fake-stripe.ts`. A new price applies to new buyers only
 - Webhook `POST /api/stripe/webhook` (`src/lib/payments/webhook.ts`) is the only writer of payments. Events may repeat or arrive in any order. It answers 500, so Stripe retries, when the database or a Stripe call fails, not when an email does:
-  - `checkout.session.completed`, `invoice.paid`: make the licence once and email a key link; `invoice.paid` also records the `Payment` and moves the expiry to the paid period's end
-  - `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`: renewal state (`active`, `cancelling`, `past_due`, `ended`). No grace period
-  - `charge.refunded`: records it. A full refund also revokes the licence and cancels the subscription
+  - `checkout.session.completed`, `invoice.paid`: make the licence once and email a key link; `invoice.paid` also records the `Payment` and moves the expiry on. A Stripe licence expires `RENEWAL_MARGIN_DAYS` (2) after the paid period's end, because Stripe charges a renewal about an hour after its period starts; `renewsAt` is the exact end
+  - `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`: renewal state (`active`, `cancelling`, `past_due`, `ended`). No grace period beyond that margin
+  - `charge.refunded`: records it. A full refund also revokes the licence and cancels the subscription. One that arrives before its invoice is applied when `invoice.paid` records the payment, which reads the charge's refunded amount
 - Events for other products on the Stripe account (no known `metadata.app`) are ignored
 - Admin: `/admin/payments` has totals, a full refund, Send key again (makes a **new** key) and links to Stripe. `/admin/licences` has Turn off renewal and Cancel now (stops the licence, no refund). Revoke alone does **not** stop Stripe billing
 - Whether the key email went is on the licence (`keyEmailedAt`, `keyEmailError`)
@@ -129,13 +129,14 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 - Without it: nothing is on sale, lost-key requests are refused, New key and Send key again keep the old key and answer 503, and a purchase that still arrives records the failed email
 - Lost key: the form at `<path>/support` → `POST /api/apps/<slug>/lost-key` (3 an hour per address and per visitor, the same answer for any address) emails a 1-hour link for each live licence. Its button makes the new key
 - Every new key ends the old one, earlier links and all activations. A Mac can go on with an old or revoked key offline for up to `OFFLINE_DAYS` (14)
-- The customer is told when a key is revoked, restored or reissued (`src/lib/licensing/notices.ts`, logged in `LicenceNotice`). A failed notice never blocks the action. Replies go to the `SMTP_USER` mailbox
+- The customer is told when a key is revoked, restored or reissued (`src/lib/licensing/notices.ts`, logged in `LicenceNotice`). A failed notice never blocks the action. Customer emails set Reply-To to `CONTACT_EMAIL`
 - A licence made by hand in the admin panel still shows its key to the admin once, with no email
+- Link tokens are part of the request path, so they may appear in Railway's HTTP logs: anyone who can read those could open a link nobody has opened yet, while it still works
 
 ### Stripe dashboard (owner)
 
 - [ ] Webhook endpoint `https://apps.inzite.com/api/stripe/webhook`, API version `2026-12-16.endive` (`Stripe.API_VERSION` of the installed SDK; change both together), events: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`
-- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout". Without PaymentIntents `invoice.paid` answers 500: no `Payment` row is recorded and a renewal doesn't move the expiry. Check in test mode
+- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout". Without PaymentIntents or Charges `invoice.paid` answers 500: no `Payment` row is recorded and a renewal doesn't move the expiry. Check in test mode
 - [ ] Customer Portal: cancel at period end, card update, invoices. Put its login link in `STRIPE_PORTAL_LOGIN_URL`
 - [ ] Switch on upcoming-renewal emails and Smart Retries
 - [ ] Stripe Tax: activate, set the head-office address, add the UK VAT registration (and EU OSS if Inzite has one), set the default product tax code (the code sets none), and add the VAT number to invoices
