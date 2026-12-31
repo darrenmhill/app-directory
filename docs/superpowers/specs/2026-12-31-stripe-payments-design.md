@@ -60,7 +60,14 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 
 ### Price text
 
-- Buy page: "From £<pricePence before VAT>" (now "From £9.99"), owner decision 31 Dec 2026, with the line: "VAT is added where it applies. The total is shown before you pay." ("From" because buyers outside the UK and EU pay no VAT.)
+Owner decision 31 Dec 2026: show the full price for the visitor's country, and let the visitor change the country. (This replaces the earlier "From £9.99" text.)
+
+- Where: the buy page and the landing page (licence paragraph). Both show, for example, "£11.99 a year, including 20% UK VAT", or "£9.99 a year. No VAT." for a country with no VAT, and a "Price for: [country ▾]" menu next to it, with the line "The final price depends on your billing address."
+- VAT figure: Stripe Tax Calculation API with the price before VAT and the country, so the shown total agrees with Checkout. Results are kept in server memory for 24 hours per (app, price, country). If Stripe cannot be reached, or the calculation fails for a country: the price before VAT with "VAT is added at checkout". The buy button works in all cases.
+- Countries in the menu: United Kingdom, the 27 EU countries, and "Another country" (no VAT calculation; price before VAT with "Tax, if any, is shown at checkout").
+- Country order: (1) `?country=XX` in the address, (2) the `country` cookie (preference only, 1 year, `SameSite=Lax`, set by the menu), (3) the region in `Accept-Language` (e.g. `fr-FR` → FR), (4) GB. An IP-based step (Cloudflare `CF-IPCountry`) can go between 2 and 3 later; `apps.inzite.com` is not behind the Cloudflare proxy now (Railway DNS check, 31 Dec 2026), so it is not built.
+- The menu works with JavaScript (sets the cookie, refreshes) and without it (a GET form with `?country=`).
+- Search-engine data (`landing.tsx`, `Offer`) keeps the price before VAT, with `valueAddedTaxIncluded: false`.
 - `/admin/apps`: the price field is labelled "Price before VAT".
 
 ### Checkout session (`src/lib/payments/checkout.ts`)
@@ -138,7 +145,8 @@ Owner tasks in the Stripe dashboard: make the webhook endpoint for the events ab
 - No grace period after a failed renewal.
 - "Cancel now" gives no automatic refund.
 - Thanks page does not show the key.
-- Prices are before VAT (`tax_behavior: exclusive`), owner decision: net income per sale is the same everywhere; the buyer's total changes with their VAT rate. Checkout shows the total with VAT before payment. Risk stated to the owner: UK price rules expect prices shown to consumers to include VAT. Buy-page wording: see "Price text".
+- Prices are before VAT (`tax_behavior: exclusive`), owner decision: net income per sale is the same everywhere; the buyer's total changes with their VAT rate. The pages show the total for the visitor's country (see "Price text"); Checkout charges by billing address.
+- Stripe charges for Tax Calculation API calls may apply; the 24-hour cache keeps them few. Owner to check current Stripe Tax pricing.
 - No VAT reverse charge for business buyers.
 - Disputes not handled automatically.
 - Builder to confirm against current Stripe documentation: the maximum recurring interval, where the current period end is in the pinned API version (subscription item vs subscription), the event payload fields used, the product tax code, which address fields Checkout must collect for Stripe Tax, and the restricted-key permissions that automatic tax needs.
