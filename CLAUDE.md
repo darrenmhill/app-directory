@@ -135,7 +135,7 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 ### Stripe dashboard (owner)
 
 - [ ] Webhook endpoint `https://apps.inzite.com/api/stripe/webhook`, API version `2026-12-16.endive` (`Stripe.API_VERSION` of the installed SDK; change both together), events: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`
-- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds; read on Invoices, Customers, Charges. The code also makes Tax calculations and reads invoice payments with their PaymentIntents, which may need more: try it in test mode
+- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout". Without PaymentIntents `invoice.paid` answers 500: no `Payment` row is recorded and a renewal doesn't move the expiry. Check in test mode
 - [ ] Customer Portal: cancel at period end, card update, invoices. Put its login link in `STRIPE_PORTAL_LOGIN_URL`
 - [ ] Switch on upcoming-renewal emails and Smart Retries
 - [ ] Stripe Tax: activate, set the head-office address, add the UK VAT registration (and EU OSS if Inzite has one), set the default product tax code (the code sets none), and add the VAT number to invoices

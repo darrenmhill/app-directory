@@ -126,7 +126,7 @@ The webhook is the only writer of payment status. Stripe stays the source of tru
 
 | Variable | Purpose |
 |---|---|
-| `STRIPE_SECRET_KEY` | Recommended: a Stripe **restricted key** with write on Checkout Sessions, Subscriptions, Refunds; read on Invoices, Customers, Charges |
+| `STRIPE_SECRET_KEY` | Recommended: a Stripe **restricted key** with write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout"; without PaymentIntents `invoice.paid` answers 500, so no `Payment` row is recorded and a renewal does not move the expiry. Check in test mode |
 | `STRIPE_WEBHOOK_SECRET` | Signs webhook deliveries |
 | `STRIPE_PORTAL_LOGIN_URL` | No-code Customer Portal login link from the Stripe dashboard |
 
