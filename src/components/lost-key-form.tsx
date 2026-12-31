@@ -20,7 +20,7 @@ export function LostKeyForm({ app, turnstileSiteKey }: { app: string; turnstileS
     try {
       const answer = await fetch(`/api/apps/${app}/lost-key`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, turnstileToken }) });
       if (answer.ok) return setState("sent");
-      setError((await answer.json()).error ?? "That didn’t work. Please try again.");
+      setError((await answer.json().catch(() => ({}))).error ?? "That didn’t work. Please try again.");
     } catch {
       setError("We couldn’t be reached. Please try again in a moment.");
     }

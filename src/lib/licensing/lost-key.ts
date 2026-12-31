@@ -34,7 +34,12 @@ export async function requestLostKey(
     if (!passed) return no("The security check didn't pass. Please try again.", 400);
   }
   // Counted after the check, so that bots that fail it can't use up someone's limit.
-  if (perEmail.allow(parsed.data)) await sendLinks(parsed.data, send);
+  // Not waited for: how long it takes would show whether the address has a licence.
+  if (perEmail.allow(parsed.data)) {
+    void sendLinks(parsed.data, send).catch((err) => {
+      console.error("[Licence] No lost-key email:", err instanceof Error ? err.message : err);
+    });
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -56,8 +61,5 @@ async function sendLinks(email: string, send: Mailer) {
     lines.push(`${app.name}, key ending in ${keyEnd}: ${appUrl(app)}/key/${await makeLink(id, "lost")}`);
   }
   const intro = `Someone asked for a new ${names} key. If it was you, open the link for your licence within ${LOST_HOURS} hour. If it was not you, ignore this email; nothing changes.`;
-  // Not waited for: how long the mail server takes would show that the address has a licence.
-  send(licences[0].email, { subject: `Your new ${names} key link`, text: `${intro}\n\n${lines.join("\n")}` }).catch((err) => {
-    console.error("[Licence] No lost-key email:", err instanceof Error ? err.message : err);
-  });
+  await send(licences[0].email, { subject: `Your new ${names} key link`, text: `${intro}\n\n${lines.join("\n")}` });
 }

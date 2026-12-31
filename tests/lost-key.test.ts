@@ -22,10 +22,11 @@ process.env.LICENCE_PRIVATE_KEY ??= randomBytes(32).toString("base64");
 // The Server Action sends with the real mailer, so the mail server is what is faked
 Object.assign(process.env, { SMTP_HOST: "127.0.0.1", SMTP_USER: "shop@example.com", SMTP_PASSWORD: "x", CONTACT_EMAIL: "me@example.com" });
 let posted: { to: string; subject: string; text: string }[] = [];
-let down = false;
+let down = false, stuck = false;
 mock.method(nodemailer, "createTransport", () => ({
   sendMail: async (mail: (typeof posted)[number]) => {
     if (down) throw new Error("mail is down");
+    if (stuck) await new Promise(() => {});
     posted.push(mail);
   },
 }));
@@ -46,11 +47,24 @@ const post = (body: unknown, type = "application/json", ip = "192.0.2.1") =>
 const ask = (email: unknown, deps = limits(), ip?: string) => requestLostKey(post({ email }, undefined, ip), deps);
 const answer = async (response: Response) => [response.status, await response.json()];
 const same = [200, { ok: true }];
+// Emails and notices go after the answer, so tests wait for them, or a while to see that none comes.
+const pause = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = () => pause(300);
+async function until(done: () => unknown) {
+  for (let n = 0; n < 250; n++, await pause()) if (await done()) return;
+  assert.fail("It never happened");
+}
+const soon = <T>(work: Promise<T>) => Promise.race([work, pause(3000).then(() => assert.fail("It was kept waiting"))]);
+const notice = async () => {
+  await until(() => prisma.licenceNotice.count());
+  return prisma.licenceNotice.findFirstOrThrow();
+};
 
 beforeEach(async () => {
   sent = [];
   posted = [];
   down = false;
+  stuck = false;
   process.env.KEY_LINK_SECRET = secret;
   await prisma.licence.deleteMany();
 });
@@ -59,6 +73,7 @@ after(() => prisma.$disconnect());
 test("an unknown address gets the same answer and no email", async () => {
   await sell();
   assert.deepEqual(await answer(await ask("nobody@example.com")), same);
+  await settle();
   assert.equal(sent.length, 0);
   assert.equal(await prisma.keyLink.count(), 0);
 });
@@ -70,6 +85,8 @@ test("a known address gets one email, with a link for each licence that still wo
   await prisma.licence.update({ where: { id: expired.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
 
   assert.deepEqual(await answer(await ask("  BUYER@example.COM ")), same);
+  await until(() => sent.length);
+  await settle();
 
   assert.equal(sent.length, 1);
   const [mail] = sent;
@@ -92,6 +109,7 @@ test("a known address gets one email, with a link for each licence that still wo
 test("an underscore in an address matches only itself", async () => {
   await sell("axb@example.com");
   assert.deepEqual(await answer(await ask("a_b@example.com")), same);
+  await settle();
   assert.equal(sent.length, 0);
 });
 
@@ -99,8 +117,9 @@ test("a fourth request for one address in an hour is answered the same, with no 
   await sell();
   const deps = limits();
   for (let n = 1; n <= 3; n++) await ask(n === 2 ? " A@Example.com" : "a@example.com", deps, `192.0.2.${n}`);
-  assert.equal(sent.length, 3);
+  await until(() => sent.length === 3);
   assert.deepEqual(await answer(await ask("a@example.com", deps, "192.0.2.4")), same);
+  await settle();
   assert.equal(sent.length, 3);
 });
 
@@ -112,10 +131,23 @@ test("a fourth request from one visitor in an hour is refused", async () => {
 
 test("the answer does not wait for the mail server, and a failed email changes nothing", async () => {
   await sell();
-  const never = { ...limits(), send: () => new Promise<void>(() => {}) };
-  assert.deepEqual(await answer(await ask("a@example.com", never)), same);
-  const failing = { ...limits(), send: async () => { throw new Error("mail is down"); } };
+  let tried = 0;
+  const never = { ...limits(), send: () => (tried++, new Promise<void>(() => {})) };
+  assert.deepEqual(await answer(await soon(ask("a@example.com", never))), same);
+  const failing = { ...limits(), send: async () => { tried++; throw new Error("mail is down"); } };
   assert.deepEqual(await answer(await ask("a@example.com", failing)), same);
+  await until(() => tried === 2);
+});
+
+test("a known address is answered before its links are made", async () => {
+  await sell();
+  // While this holds the table, no link can be saved.
+  await prisma.$transaction(async (db) => {
+    await db.$executeRawUnsafe('LOCK TABLE "KeyLink" IN EXCLUSIVE MODE');
+    assert.deepEqual(await answer(await soon(ask("a@example.com"))), same);
+    assert.equal(sent.length, 0);
+  }, { timeout: 10_000 });
+  await until(() => sent.length);
 });
 
 test("the security check must pass when a secret is set", async () => {
@@ -130,7 +162,7 @@ test("the security check must pass when a secret is set", async () => {
     assert.equal(sent.length, 0);
     success = true;
     assert.deepEqual(await answer(await attempt()), same);
-    assert.equal(sent.length, 1);
+    await until(() => sent.length === 1);
     fetching.mock.mockImplementation(async () => { throw new Error("unreachable"); });
     assert.equal((await attempt()).status, 503);
   } finally {
@@ -163,6 +195,7 @@ test("the button shows a delivered key once, with no notice", async () => {
   const token = await makeLink(id, "deliver", key);
   assert.deepEqual(await showKey(token), { key, purpose: "deliver" });
   assert.deepEqual(await showKey(token), { gone: true });
+  await settle();
   assert.equal(posted.length, 0);
 });
 
@@ -171,6 +204,7 @@ test("the button makes a new key and tells the customer", async () => {
   const made = await showKey(await makeLink(id, "lost"));
   assert.ok("key" in made && made.purpose === "lost" && made.key !== key);
   assert.deepEqual(await check({ app, device, nonce, key }), { problem: "unknown-key" });
+  await notice();
   assert.equal(posted.length, 1);
   assert.ok(posted[0].text.startsWith(`A new key was made for your InziteAudio licence. Your old key ending in ${key.replaceAll("-", "").slice(-5)} no longer works.`));
 });
@@ -180,7 +214,14 @@ test("a notice that fails still shows the key", async () => {
   down = true;
   const made = await showKey(await makeLink(id, "lost"));
   assert.ok("key" in made);
-  assert.equal((await prisma.licenceNotice.findFirstOrThrow()).error, "mail is down");
+  assert.equal((await notice()).error, "mail is down");
+});
+
+test("a mail server that never answers does not keep the key back", async () => {
+  const { id } = await sell();
+  stuck = true;
+  const made = await soon(showKey(await makeLink(id, "lost")));
+  assert.ok("key" in made);
 });
 
 test("anything but a token is gone", async () => {

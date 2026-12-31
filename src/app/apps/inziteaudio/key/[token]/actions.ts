@@ -12,8 +12,9 @@ export async function showKey(token: string): Promise<Shown> {
   const made = typeof token === "string" ? await spendLink(token) : null;
   if (!made) return { gone: true };
   const { key, licenceId, oldKeyEnd } = made;
-  // Only a new key has an old one to tell of. `notify` never throws.
+  // Only a new key has an old one to tell of.
   if (oldKeyEnd === null) return { key, purpose: "deliver" };
-  await notify(licenceId, "reissued", oldKeyEnd, mailer);
+  // Not waited for: this is the only sight of the key, and a slow mail server must not lose it. `notify` never throws.
+  void notify(licenceId, "reissued", oldKeyEnd, mailer);
   return { key, purpose: "lost" };
 }
