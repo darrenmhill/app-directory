@@ -1,0 +1,30 @@
+import type { StripeApi } from "../src/lib/payments/stripe";
+
+const periodEnd = new Date("2028-01-01T00:00:00Z");
+
+/** Stripe for tests: notes each call by name and gives fixed answers. Signatures are not checked. */
+export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { calls: string[] } {
+  const fake: StripeApi = {
+    event: (raw) => JSON.parse(raw),
+    subscription: async (id) => ({ id, customerId: "cus_1", app: "inziteaudio", email: "a@example.com", renewal: "active", periodEnd }),
+    invoice: async (invoice) => ({
+      id: invoice.id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "a@example.com",
+      amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd,
+    }),
+    checkout: async () => "https://checkout.stripe.com/c/pay/cs_test_1",
+    tax: async () => ({ taxPence: 200, ratePercent: 20 }),
+    refund: async () => {},
+    stopRenewal: async () => {},
+    cancelNow: async () => {},
+    ...overrides,
+  };
+  const calls: string[] = [];
+  const noted = Object.entries(fake).map(([name, call]: [string, (...args: never[]) => unknown]) => [
+    name,
+    (...args: never[]) => {
+      calls.push(name);
+      return call(...args);
+    },
+  ]);
+  return { ...(Object.fromEntries(noted) as StripeApi), calls };
+}

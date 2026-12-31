@@ -1,0 +1,137 @@
+// All Stripe access. Field paths used, from stripe 23.4.0 (API 2026-12-16.endive):
+// Subscription: id, status, cancel_at_period_end, cancel_at, metadata.app, customer (.id, .email),
+//   items.data[].current_period_end
+// Invoice: id, parent.subscription_details.subscription, billing_reason, customer_email,
+//   customer_address.country, amount_paid, total_taxes[].amount, currency, lines.data[].period.end
+// Invoice's payment (not on the invoice): invoicePayments.list → data[].payment
+//   { type, payment_intent (.latest_charge), charge }
+// Charge: id, payment_intent, amount, amount_refunded
+// Tax calculation: tax_amount_exclusive, tax_breakdown[0].tax_rate_details.percentage_decimal
+import Stripe from "stripe";
+
+export type Renewal = "active" | "cancelling" | "past_due" | "ended";
+export interface SubscriptionFacts { id: string; customerId: string; app: string | null; email: string; renewal: Renewal; periodEnd: Date }
+export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date }
+export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
+export interface TaxQuote { taxPence: number; ratePercent: number }
+
+export interface StripeApi {
+  /** Throws if the signature is wrong. */
+  event(raw: string, signature: string): Stripe.Event;
+  subscription(id: string): Promise<SubscriptionFacts>;
+  invoice(invoice: Stripe.Invoice): Promise<InvoiceFacts>;
+  /** Answers the address of the Checkout page. */
+  checkout(params: Stripe.Checkout.SessionCreateParams): Promise<string>;
+  /** The tax on a price before tax, for a buyer in this country. */
+  tax(pricePence: number, country: string): Promise<TaxQuote>;
+  refund(paymentIntentId: string): Promise<void>;
+  stopRenewal(subscriptionId: string): Promise<void>;
+  cancelNow(subscriptionId: string): Promise<void>;
+}
+
+const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
+const date = (seconds: number) => new Date(seconds * 1000);
+
+function renewalOf(s: Stripe.Subscription): Renewal {
+  if (s.status === "canceled" || s.status === "incomplete_expired") return "ended";
+  if (s.status !== "active" && s.status !== "trialing") return "past_due";
+  // The customer portal can set a date (cancel_at) instead of the flag.
+  return s.cancel_at_period_end || s.cancel_at ? "cancelling" : "active";
+}
+
+/** The email is only there when the customer was expanded. */
+export function subscriptionFacts(s: Stripe.Subscription): SubscriptionFacts {
+  return {
+    id: s.id,
+    customerId: idOf(s.customer)!,
+    app: s.metadata.app ?? null,
+    email: (typeof s.customer === "object" && "email" in s.customer && s.customer.email) || "",
+    renewal: renewalOf(s),
+    periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
+  };
+}
+
+export function chargeFacts(c: Stripe.Charge): ChargeFacts {
+  return { id: c.id, paymentIntentId: idOf(c.payment_intent), amountPence: c.amount, refundedPence: c.amount_refunded };
+}
+
+// Page rendering waits for this one, so it gives up quickly.
+const WHILE_RENDERING = { timeout: 3000, maxNetworkRetries: 0 };
+
+function adapter(stripe: Stripe, webhookSecret: string): StripeApi {
+  return {
+    event: (raw, signature) => stripe.webhooks.constructEvent(raw, signature, webhookSecret),
+
+    async subscription(id) {
+      return subscriptionFacts(await stripe.subscriptions.retrieve(id, { expand: ["customer"] }));
+    },
+
+    async invoice(invoice) {
+      const { data } = await stripe.invoicePayments.list({ invoice: invoice.id, status: "paid", expand: ["data.payment.payment_intent"] });
+      const payment = data[0]?.payment;
+      const intent = payment?.payment_intent;
+      return {
+        id: invoice.id,
+        subscriptionId: idOf(invoice.parent?.subscription_details?.subscription),
+        paymentIntentId: idOf(intent),
+        chargeId: idOf(typeof intent === "object" ? intent.latest_charge : payment?.charge),
+        email: invoice.customer_email ?? "",
+        amountPence: invoice.amount_paid,
+        taxPence: (invoice.total_taxes ?? []).reduce((sum, tax) => sum + tax.amount, 0),
+        country: invoice.customer_address?.country ?? "",
+        currency: invoice.currency,
+        kind: invoice.billing_reason === "subscription_create" ? "new" : "renewal",
+        // The line's period is what was paid for; invoice.period_end is not.
+        periodEnd: date(Math.max(...invoice.lines.data.map((line) => line.period.end))),
+      };
+    },
+
+    async checkout(params) {
+      const { url } = await stripe.checkout.sessions.create(params);
+      if (!url) throw new Error("Stripe gave no Checkout address");
+      return url;
+    },
+
+    async tax(pricePence, country) {
+      const calculation = await stripe.tax.calculations.create(
+        {
+          currency: "gbp",
+          line_items: [{ amount: pricePence, tax_behavior: "exclusive", reference: "price" }],
+          customer_details: { address: { country }, address_source: "billing" },
+        },
+        WHILE_RENDERING,
+      );
+      return {
+        taxPence: calculation.tax_amount_exclusive,
+        ratePercent: Number(calculation.tax_breakdown[0]?.tax_rate_details.percentage_decimal ?? 0),
+      };
+    },
+
+    async refund(paymentIntentId) {
+      await stripe.refunds.create({ payment_intent: paymentIntentId });
+    },
+
+    async stopRenewal(subscriptionId) {
+      await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+    },
+
+    async cancelNow(subscriptionId) {
+      await stripe.subscriptions.cancel(subscriptionId);
+    },
+  };
+}
+
+let client: Stripe | undefined;
+
+/** Null until both keys are set. */
+export function stripeApi(): StripeApi | null {
+  const { STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: webhookSecret } = process.env;
+  if (!key || !webhookSecret) return null;
+  client ??= new Stripe(key, { apiVersion: Stripe.API_VERSION });
+  return adapter(client, webhookSecret);
+}
+
+export function dashboardUrl(kind: "payments" | "subscriptions", id: string): string {
+  const test = /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY ?? "") ? "/test" : "";
+  return `https://dashboard.stripe.com${test}/${kind}/${id}`;
+}
