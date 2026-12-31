@@ -1,3 +1,4 @@
+import { Steps } from "../first-opening";
 import { apps } from "@/lib/apps";
 import { MessageForm } from "@/components/message-form";
 import { pageMetadata } from "../metadata";
@@ -6,7 +7,6 @@ const app = apps.inziteaudio;
 export const metadata = pageMetadata({ title: "InziteAudio support", description: "Help, feedback and problem reports for InziteAudio.", path: "/support" });
 
 const help = [
-  ["macOS says “InziteAudio” Not Opened", "Click Done, not Move to Bin. Open System Settings, then Privacy & Security, scroll down to InziteAudio and click Open Anyway. You do this once, until InziteAudio is registered with Apple."],
   ["There is no sound, or nothing is converted", "Open System Settings, then Privacy & Security, then Screen & System Audio Recording, and switch on InziteAudio under System Audio Recording Only. If it is on already, switch it off and on again."],
   ["The tuning looks wrong", "Click Detect Again. If it stays wrong, correct it for that song under Tuning, and InziteAudio will remember."],
   ["The video is ahead of the sound", "Choose Shorter Delay, for Video, for that app under Tuning, and switch off the AI Mixer."],
@@ -18,6 +18,9 @@ export default function SupportPage() {
     <main className="mx-auto grid max-w-6xl gap-14 px-5 py-16 lg:grid-cols-2">
       <div>
         <h1 className="text-5xl font-bold tracking-tight">How can we help?</h1>
+        <h2 className="mt-10 text-lg font-semibold">macOS won’t open InziteAudio</h2>
+        <p className="mt-1.5 leading-relaxed text-(--ia-soft)">This early version isn’t registered with Apple yet, so you tell macOS once that it may open.</p>
+        <Steps />
         <dl className="mt-10 space-y-7">
           {help.map(([title, text]) => (
             <div key={title}>
