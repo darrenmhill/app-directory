@@ -1,9 +1,10 @@
 import { Steps } from "./first-opening";
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { apps, appUrl, length, priceText } from "@/lib/apps";
+import { apps, appUrl, length } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { withTerms } from "@/lib/apps/terms";
+import { CountryPrice } from "./country-price";
 import { DownloadButton } from "./download-button";
 import dashboard from "./pictures/dashboard.png";
 import dashboardLight from "./pictures/dashboard-light.png";
@@ -85,8 +86,9 @@ function ModelsNotice() {
   );
 }
 
-export async function Landing({ pitch }: { pitch: Pitch }) {
-  const app = await withTerms(apps.inziteaudio), home = await basePath(app), price = priceText(app.pricePence);
+export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }) {
+  const app = await withTerms(apps.inziteaudio), home = await basePath(app);
+  const price = app.pricePence === null ? null : (app.pricePence / 100).toFixed(2);
   const questions = [...pitch.questions, ...shared], page = appUrl(app) + pitch.path, file = (name: string) => new URL(`/apps/${app.slug}/${name}`, page).href;
   const publisher = { "@type": "Organization", name: "Inzite Ltd", url: "https://inzite.com" };
   const jsonLd = {
@@ -106,7 +108,12 @@ export async function Landing({ pitch }: { pitch: Pitch }) {
         screenshot: file(pitch.share),
         featureList: pitch.features.map(([title]) => title),
         publisher,
-        ...(app.pricePence === null ? {} : { offers: { "@type": "Offer", price: (app.pricePence / 100).toFixed(2), priceCurrency: "GBP", description: `A licence for ${length(app.licenceDays)}, after ${length(app.trialDays)} free` } }),
+        ...(price === null ? {} : {
+          offers: {
+            "@type": "Offer", price, priceCurrency: "GBP", description: `A licence for ${length(app.licenceDays)}, after ${length(app.trialDays)} free`,
+            priceSpecification: { "@type": "UnitPriceSpecification", price, priceCurrency: "GBP", valueAddedTaxIncluded: false },
+          },
+        }),
       },
       { "@type": "FAQPage", mainEntity: questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
     ],
@@ -209,8 +216,9 @@ export async function Landing({ pitch }: { pitch: Pitch }) {
           <div>
             <h2 className="text-balance text-4xl font-bold tracking-tight">Try all of it for {length(app.trialDays)}</h2>
             <p className="mt-4 max-w-xl text-lg leading-relaxed">
-              Nothing is held back in the trial, which starts when you first switch it on. After that, a licence for {length(app.licenceDays)}{price ? ` costs ${price} and` : ""} covers {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}.
+              Nothing is held back in the trial, which starts when you first switch it on. After that, a licence for {length(app.licenceDays)} covers {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}.
             </p>
+            <CountryPrice app={app} query={query} />
           </div>
           <div className="flex flex-col items-start gap-4 md:items-end">
             <Link href={`${home}/buy`} className="rounded-full bg-[#0b222a] px-7 py-3.5 text-lg font-semibold text-white hover:bg-[#143a47] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0b222a]">Buy a licence</Link>

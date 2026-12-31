@@ -64,6 +64,7 @@ const pitch: Pitch = {
   other: { path: "/karaoke", title: "Here to sing?", text: "The same app takes the singer out of a song while it plays, and moves the key to suit your voice." },
 };
 
-export default function InziteAudioPage() {
-  return <Landing pitch={pitch} />;
+export default async function InziteAudioPage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {
+  const { country } = await searchParams;
+  return <Landing pitch={pitch} query={typeof country === "string" ? country : undefined} />;
 }
