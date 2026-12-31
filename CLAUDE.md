@@ -62,6 +62,7 @@ npx prisma db push   # Push schema changes to database
 ## Apps, licences and support
 
 - `src/lib/apps/index.ts` lists the apps that are sold here. A new one: an entry there, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`.
+- An app can have its own address (`host`, such as `audio.inzite.com`): there its pages are `/`, `/buy`, `/support` and `/download`. The domain has to be added to the same Railway service.
 - A licence is for **one app**. `src/lib/licensing`: `check` (what an app asks at `POST /api/licence/check`), `release`, and for a payment webhook `issue` (same `reference` twice makes one licence) and `renew`. Keys are stored only as hashes.
 - Answers are signed (Ed25519) with `LICENCE_PRIVATE_KEY`. Make it once with `npm run licence-key`; the apps hold the public half. **Losing or changing it locks out every app already sold.** Keep a copy somewhere safe.
 - Admin: `/admin/licences`, `/admin/messages` (from the form at `/apps/<slug>/support`).

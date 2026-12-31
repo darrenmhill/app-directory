@@ -1,11 +1,21 @@
 import type { MetadataRoute } from "next";
-import { apps } from "@/lib/apps";
+import { headers } from "next/headers";
+import { appOnHost } from "@/lib/apps";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const app = appOnHost((await headers()).get("host"));
+  if (app) {
+    return ["", "/buy", "/support"].map((page) => ({
+      url: `https://${app.host}${page || "/"}`,
+      changeFrequency: "monthly" as const,
+      priority: page ? 0.4 : 1,
+    }));
+  }
+
   let lastModified = new Date();
   try {
     const latest = await prisma.project.findFirst({
@@ -25,12 +35,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 1,
     },
-    ...Object.keys(apps).flatMap((slug) =>
-      ["", "/buy", "/support"].map((page) => ({
-        url: `${siteUrl || "http://localhost:3000"}/apps/${slug}${page}`,
-        changeFrequency: "monthly" as const,
-        priority: page ? 0.4 : 0.9,
-      }))
-    ),
   ];
 }

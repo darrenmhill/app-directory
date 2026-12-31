@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
 import { apps } from "@/lib/apps";
-import { siteUrl } from "@/lib/site";
+import { basePath } from "@/lib/apps/base";
 import { DownloadButton } from "./download-button";
 import dashboard from "./pictures/dashboard.png";
 import mixer from "./pictures/mixer.png";
@@ -15,8 +15,8 @@ const description = "InziteAudio retunes the music on your Mac from 440 Hz to 43
 export const metadata: Metadata = {
   title: { absolute: "InziteAudio: hear your Mac at 432 Hz" },
   description,
-  alternates: { canonical: `/apps/${app.slug}` },
-  openGraph: { title: "InziteAudio: hear your Mac at 432 Hz", description, url: `/apps/${app.slug}`, images: [{ url: dashboard.src, width: dashboard.width, height: dashboard.height }] },
+  alternates: { canonical: "/" },
+  openGraph: { title: "InziteAudio: hear your Mac at 432 Hz", description, url: "/", images: [{ url: dashboard.src, width: dashboard.width, height: dashboard.height }] },
 };
 
 function Window({ picture, alt, priority = false, sizes }: { picture: StaticImageData; alt: string; priority?: boolean; sizes: string }) {
@@ -69,7 +69,7 @@ const questions: [string, string][] = [
   ["What happens after 24 hours?", "Your music simply plays as it did before, until you add a licence."],
 ];
 
-export default function InziteAudioPage() {
+export default async function InziteAudioPage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
@@ -78,7 +78,7 @@ export default function InziteAudioPage() {
     applicationCategory: "MultimediaApplication",
     operatingSystem: "macOS 14.2 or later",
     softwareVersion: app.version,
-    ...(siteUrl ? { url: `${siteUrl}/apps/${app.slug}` } : {}),
+    url: `https://${app.host}`,
   };
   return (
     <main>
@@ -189,7 +189,7 @@ export default function InziteAudioPage() {
             </p>
           </div>
           <div className="flex flex-col items-start gap-4 md:items-end">
-            <Link href={`/apps/${app.slug}/buy`} className="rounded-full bg-[#0b222a] px-7 py-3.5 text-lg font-semibold text-white hover:bg-[#143a47] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0b222a]">
+            <Link href={`${await basePath(app)}/buy`} className="rounded-full bg-[#0b222a] px-7 py-3.5 text-lg font-semibold text-white hover:bg-[#143a47] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0b222a]">
               Buy a licence
             </Link>
           </div>
