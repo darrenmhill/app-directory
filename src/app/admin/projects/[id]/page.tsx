@@ -47,7 +47,7 @@ export default function AdminProjectEditPage() {
     setSaving(true);
     setMessage("");
 
-    await fetch(`/api/admin/projects/${project.id}`, {
+    const res = await fetch(`/api/admin/projects/${project.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -61,8 +61,12 @@ export default function AdminProjectEditPage() {
       }),
     });
 
-    setMessage("Saved!");
     setSaving(false);
+    if (!res.ok) {
+      setMessage("Not saved. Check the fields and try again.");
+      return;
+    }
+    setMessage("Saved!");
     setTimeout(() => setMessage(""), 2000);
   }
 
@@ -199,6 +203,8 @@ export default function AdminProjectEditPage() {
           </label>
           <input
             type="number"
+            min={0}
+            max={9999}
             value={project.displayOrder}
             onChange={(e) =>
               setProject({
@@ -209,7 +215,7 @@ export default function AdminProjectEditPage() {
             className="w-24 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
           />
           <p className="mt-1 text-xs text-gray-500">
-            Lower numbers appear first. 0 = default (sorted by stars).
+            1 is first. 0 has no place of its own: after all numbered ones, by stars. The arrows in the list of projects set these for you.
           </p>
         </div>
 

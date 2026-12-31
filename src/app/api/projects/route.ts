@@ -1,3 +1,4 @@
+import { inOrder } from "@/lib/project-order";
 import { prisma } from "@/lib/prisma";
 import { syncIfStale } from "@/lib/github-sync";
 import { NextResponse } from "next/server";
@@ -11,7 +12,6 @@ export async function GET() {
 
   const projects = await prisma.project.findMany({
     where: { isExcluded: false },
-    orderBy: [{ displayOrder: "asc" }, { stars: "desc" }],
     select: {
       id: true,
       githubName: true,
@@ -27,7 +27,7 @@ export async function GET() {
   });
 
   // Add hasScreenshot flag instead of sending binary data
-  const result = projects.map((p) => ({
+  const result = inOrder(projects).map((p) => ({
     ...p,
     hasScreenshot: !!p.screenshotMime,
   }));

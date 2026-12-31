@@ -1,4 +1,5 @@
 import { verifyAdmin } from "@/lib/auth";
+import { inOrder } from "@/lib/project-order";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 
@@ -8,7 +9,6 @@ export async function GET() {
   }
 
   const projects = await prisma.project.findMany({
-    orderBy: [{ displayOrder: "asc" }, { githubName: "asc" }],
     select: {
       id: true,
       githubName: true,
@@ -27,7 +27,7 @@ export async function GET() {
     },
   });
 
-  const result = projects.map((p) => ({
+  const result = inOrder(projects).map((p) => ({
     ...p,
     hasScreenshot: !!p.screenshotMime,
   }));

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { apps } from "@/lib/apps";
 import type { Metadata } from "next";
 import { after } from "next/server";
+import { inOrder } from "@/lib/project-order";
 import { prisma } from "@/lib/prisma";
 import { syncIfStale } from "@/lib/github-sync";
 import { siteDescription, siteTitle, siteUrl } from "@/lib/site";
@@ -24,6 +25,7 @@ const projectSelect = {
   isPrivate: true,
   language: true,
   stars: true,
+  displayOrder: true,
   screenshotMime: true,
   updatedAt: true,
 } as const;
@@ -31,7 +33,6 @@ const projectSelect = {
 export default async function HomePage() {
   let projects = await prisma.project.findMany({
     where: { isExcluded: false },
-    orderBy: [{ displayOrder: "asc" }, { stars: "desc" }],
     select: projectSelect,
   });
 
@@ -41,8 +42,7 @@ export default async function HomePage() {
       await syncIfStale();
       projects = await prisma.project.findMany({
         where: { isExcluded: false },
-        orderBy: [{ displayOrder: "asc" }, { stars: "desc" }],
-        select: projectSelect,
+            select: projectSelect,
       });
     } catch {
       // Continue with existing data
@@ -65,7 +65,7 @@ export default async function HomePage() {
         "@type": "ItemList",
         name: siteTitle,
         numberOfItems: projects.length,
-        itemListElement: projects.map((project, index) => ({
+        itemListElement: inOrder(projects).map((project, index) => ({
           "@type": "ListItem",
           position: index + 1,
           item: {
@@ -137,7 +137,7 @@ export default async function HomePage() {
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {projects.map((project, index) => (
+            {inOrder(projects).map((project, index) => (
               <ProjectCard
                 key={project.id}
                 id={project.id}

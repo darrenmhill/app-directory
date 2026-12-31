@@ -57,16 +57,53 @@ export default function AdminPage() {
     );
   }
 
+  const [moving, setMoving] = useState(false);
+  const [error, setError] = useState("");
+  async function move(index: number, by: number) {
+    const before = projects, next = [...projects];
+    [next[index], next[index + by]] = [next[index + by], next[index]];
+    setProjects(next);
+    setMoving(true);
+    setError("");
+    const res = await fetch("/api/admin/projects/order", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: next.map((p) => p.id) }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setProjects(before);
+      setError("The new order wasn’t saved. Please try again.");
+    }
+    setMoving(false);
+  }
+  const arrows = (index: number, name: string) => (
+    <span className="inline-flex gap-1">
+      {([[-1, "up", "↑"], [1, "down", "↓"]] as const).map(([by, word, sign]) => (
+        <button
+          key={word}
+          aria-label={`Move ${name} ${word}`}
+          disabled={moving || !projects[index + by]}
+          onClick={() => move(index, by)}
+          className="h-8 w-8 rounded-md border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-30"
+        >
+          {sign}
+        </button>
+      ))}
+    </span>
+  );
+
   if (loading) {
     return <p className="text-gray-500">Loading...</p>;
   }
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Projects</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-1">Projects</h1>
+      <p className="mb-6 text-sm text-gray-500">In the order visitors see them. Hidden ones are left out there.</p>
+      {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {/* Mobile card layout */}
       <div className="md:hidden space-y-3">
-        {projects.map((project) => (
+        {projects.map((project, index) => (
           <div
             key={project.id}
             className={`bg-white rounded-xl shadow-sm p-4 ${
@@ -89,7 +126,8 @@ export default function AdminPage() {
                 Edit
               </Link>
             </div>
-            <div className="flex items-center gap-4 text-sm text-gray-600">
+            <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600">
+              {arrows(index, project.githubName)}
               {project.language && <span>{project.language}</span>}
               {project.stars > 0 && <span>{project.stars} stars</span>}
               <span className="flex items-center gap-1">
@@ -129,6 +167,9 @@ export default function AdminPage() {
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
               <th className="text-left px-4 py-3 text-sm font-medium text-gray-500">
+                Order
+              </th>
+              <th className="text-left px-4 py-3 text-sm font-medium text-gray-500">
                 Name
               </th>
               <th className="text-left px-4 py-3 text-sm font-medium text-gray-500">
@@ -152,11 +193,12 @@ export default function AdminPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {projects.map((project) => (
+            {projects.map((project, index) => (
               <tr
                 key={project.id}
                 className={project.isExcluded ? "opacity-50" : ""}
               >
+                <td className="px-4 py-3">{arrows(index, project.githubName)}</td>
                 <td className="px-4 py-3">
                   <div className="font-medium text-gray-900">
                     {project.githubName}
