@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
 import Stripe from "stripe";
 
-import { cancelSubscription, chargeFacts, dashboardUrl, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -50,6 +50,23 @@ test("the renewal state follows the status and a planned cancellation", () => {
 test("a charge gives what was paid and what was refunded", () => {
   const charge = { id: "ch_1", payment_intent: "pi_1", amount: 1199, amount_refunded: 1199 } as Stripe.Charge;
   assert.deepEqual(chargeFacts(charge), { id: "ch_1", paymentIntentId: "pi_1", amountPence: 1199, refundedPence: 1199 });
+});
+
+test("a paid invoice is read with what has already been refunded from its charge", () => {
+  const invoice = {
+    id: "in_1", parent: { subscription_details: { subscription: "sub_1" } }, billing_reason: "subscription_create",
+    customer_email: "a@example.com", customer_address: { country: "GB" }, amount_paid: 1199, total_taxes: [{ amount: 200 }],
+    currency: "gbp", lines: { data: [{ period: { end: periodEnd } }] },
+  } as unknown as Stripe.Invoice;
+  const charge = { id: "ch_1", amount_refunded: 500 };
+  const facts = (payment: object) => invoiceFacts(invoice, payment as unknown as Stripe.InvoicePayment.Payment);
+  const viaIntent = facts({ type: "payment_intent", payment_intent: { id: "pi_1", latest_charge: charge } });
+  assert.deepEqual(viaIntent, {
+    id: "in_1", subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "a@example.com",
+    amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd: new Date(periodEnd * 1000), refundedPence: 500,
+  });
+  const direct = facts({ type: "charge", charge });
+  assert.deepEqual([direct.paymentIntentId, direct.chargeId, direct.refundedPence], [null, "ch_1", 500]);
 });
 
 test("dashboard links go to test mode with a test key", () => {

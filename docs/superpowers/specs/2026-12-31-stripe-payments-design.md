@@ -10,7 +10,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 
 - A customer buys an InziteAudio licence on `/audio/buy` through Stripe-hosted Checkout and gets the key by email.
 - The licence is a yearly Stripe subscription. Renewal is **on by default**. The customer can turn it off in the Stripe Customer Portal.
-- The licence expiry always agrees with the period Stripe has charged for.
+- The licence expiry follows the period Stripe has charged for: expiry = period end + 2 days; `renewsAt` is the exact period end. The margin covers the hour or so between a renewal's period starting and Stripe charging it.
 - `/admin/payments` lists all payments for all apps, with refund, "send key again" and a link to Stripe.
 - `/admin/licences` shows the renewal state of each licence and can turn renewal off or cancel the subscription.
 - A new app goes on sale with: an entry in `src/lib/apps`, a buy page, and a price at `/admin/apps`.
@@ -55,7 +55,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 3. Stripe Checkout collects email and card.
 4. Stripe returns the customer to `<path>/buy/thanks`. That page states that the key is on its way by email, and gives the support link. It does not show the key and makes no Stripe call.
 5. The webhook makes the licence and emails the key.
-6. Each year Stripe charges again; the webhook moves the licence expiry to the new period end. Stripe's own "upcoming renewal" reminder emails are switched on in the Stripe dashboard.
+6. Each year Stripe charges again; the webhook moves the licence expiry to the new period end plus 2 days. Stripe's own "upcoming renewal" reminder emails are switched on in the Stripe dashboard.
 7. The buy and support pages link to the Stripe Customer Portal login link (no-code portal; the customer signs in with a one-time code to their email). There the customer turns renewal off, changes the card, or gets invoices.
 
 ### Price text
@@ -85,8 +85,8 @@ Owner decision 31 Dec 2026: show the full price for the visitor's country, and l
 - Reads the raw body (`request.text()`), checks `Stripe-Signature` with `STRIPE_WEBHOOK_SECRET`. Bad signature: 400. Body cap 1 MB.
 - Events:
   - `checkout.session.completed` and `invoice.paid` both call one idempotent function, `ensureLicence(subscription)`: `issue({ reference: subscriptionId, ... })`. Whichever event comes first makes the licence; the other finds it. Only the call that receives a non-null key sends the key email. This makes the order of events not matter.
-  - `invoice.paid`: upsert a `Payment` row by invoice ID (`kind` = `new` when `billing_reason` is `subscription_create`, else `renewal`); set the licence `expiresAt` to the paid period end (absolute value, not "add 365 days", so a repeated event changes nothing); set `renewsAt`.
-  - `invoice.payment_failed`: set the licence renewal state `past_due`. The licence runs to its paid end. No grace period.
+  - `invoice.paid`: upsert a `Payment` row by invoice ID (`kind` = `new` when `billing_reason` is `subscription_create`, else `renewal`); set the licence `expiresAt` to the paid period end plus `RENEWAL_MARGIN_DAYS` (2) (absolute value, not "add 365 days", so a repeated event changes nothing); set `renewsAt` to the exact period end. If the charge already shows a refund, apply `charge.refunded` to the new row, as that event may have come first and found nothing.
+  - `invoice.payment_failed`: set the licence renewal state `past_due`. The licence runs to its expiry (paid end + 2 days). No grace period beyond that.
   - `customer.subscription.updated` / `customer.subscription.deleted`: set renewal state (`active`, `cancelling` when `cancel_at_period_end`, `past_due`, `ended`).
   - `charge.refunded`: update `refundedPence` and status on the `Payment`. On a full refund: revoke the licence and cancel the subscription now.
 - Answers 200 once the database work is done, also when the key email fails (the failure is recorded; a retry by Stripe could not resend the key, because `issue()` returns no key the second time). Answers 500 only when the database work fails, so that Stripe retries.
@@ -126,7 +126,7 @@ The webhook is the only writer of payment status. Stripe stays the source of tru
 
 | Variable | Purpose |
 |---|---|
-| `STRIPE_SECRET_KEY` | Recommended: a Stripe **restricted key** with write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout"; without PaymentIntents `invoice.paid` answers 500, so no `Payment` row is recorded and a renewal does not move the expiry. Check in test mode |
+| `STRIPE_SECRET_KEY` | Recommended: a Stripe **restricted key** with write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout"; without PaymentIntents or Charges `invoice.paid` answers 500, so no `Payment` row is recorded and a renewal does not move the expiry. Check in test mode |
 | `STRIPE_WEBHOOK_SECRET` | Signs webhook deliveries |
 | `STRIPE_PORTAL_LOGIN_URL` | No-code Customer Portal login link from the Stripe dashboard |
 

@@ -3,10 +3,12 @@ import { randomBytes } from "node:crypto";
 import { after, beforeEach, test } from "node:test";
 import type Stripe from "stripe";
 
-import { issue } from "../src/lib/licensing";
+import { apps } from "../src/lib/apps";
+import { check, issue } from "../src/lib/licensing";
 import { spendLink } from "../src/lib/licensing/key-link";
 import { deliverKey, type Mailer } from "../src/lib/payments/key-email";
 import type { InvoiceFacts, SubscriptionFacts } from "../src/lib/payments/stripe";
+import { RENEWAL_MARGIN_DAYS } from "../src/lib/payments/interval";
 import { handleEvent } from "../src/lib/payments/webhook";
 import { prisma } from "../src/lib/prisma";
 import { fakeStripe } from "./fake-stripe";
@@ -14,6 +16,7 @@ import { fakeStripe } from "./fake-stripe";
 // These empty the tables, so never where real customers are.
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
 process.env.KEY_LINK_SECRET = randomBytes(32).toString("base64");
+process.env.LICENCE_PRIVATE_KEY ??= randomBytes(32).toString("base64");
 
 beforeEach(async () => {
   await prisma.payment.deleteMany();
@@ -22,6 +25,8 @@ beforeEach(async () => {
 after(() => prisma.$disconnect());
 
 const y2028 = new Date("2028-01-01T00:00:00Z"), y2029 = new Date("2029-01-01T00:00:00Z");
+/** When a licence paid up to this moment ends: a little later, as a renewal is charged after its period starts. */
+const endsAfter = (paidTo: Date) => new Date(paidTo.getTime() + 2 * 24 * 3600_000);
 
 const event = (type: string, object: object) => ({ type, data: { object } }) as unknown as Stripe.Event;
 const session = (extra: object = {}) =>
@@ -34,7 +39,7 @@ const subFacts = (extra: Partial<SubscriptionFacts> = {}): SubscriptionFacts =>
   ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
 const invoiceFacts = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
   id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "invoice@example.com",
-  amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd: y2028, ...extra,
+  amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd: y2028, refundedPence: 0, ...extra,
 });
 /** in_1 pays for the first year, in_2 for the second. */
 const twoYears = async (invoice: Stripe.Invoice) =>
@@ -50,6 +55,12 @@ type Mail = Parameters<Mailer>[1];
 const token = (mail: Mail) => mail.text.match(/\/audio\/key\/([A-Za-z0-9_-]+)/)![1];
 
 const licence = () => prisma.licence.findUniqueOrThrow({ where: { reference: "sub_1" } });
+/** The revoked notice is sent after the event is answered, so it is waited for. */
+async function revokedNotices() {
+  const where = { kind: "revoked" };
+  for (let i = 0; i < 200 && !(await prisma.licenceNotice.count({ where })); i++) await new Promise((done) => setTimeout(done, 10));
+  return prisma.licenceNotice.count({ where });
+}
 const counts = async () => [await prisma.licence.count(), await prisma.payment.count()];
 
 async function assertBought(sent: [string, Mail][]) {
@@ -57,7 +68,7 @@ async function assertBought(sent: [string, Mail][]) {
   const l = await licence();
   assert.deepEqual(
     [l.app, l.email, l.note, l.expiresAt, l.renewal, l.renewsAt, l.stripeCustomerId, l.stripeSubscriptionId, l.keyEmailError],
-    ["inziteaudio", "a@example.com", "Stripe", y2028, "active", y2028, "cus_1", "sub_1", ""],
+    ["inziteaudio", "a@example.com", "Stripe", endsAfter(y2028), "active", y2028, "cus_1", "sub_1", ""],
   );
   assert.ok(l.keyEmailedAt);
   const p = await prisma.payment.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
@@ -100,7 +111,7 @@ test("both events at the same time: one licence, one payment, one key email", as
 test("the paid period replaces the length a new licence starts with", async () => {
   const soon = new Date("2027-02-01T00:00:00Z"), { send } = recorder();
   await handleEvent(paid(), fakeStripe({ invoice: async (i) => invoiceFacts(i.id, { periodEnd: soon }) }), send);
-  assert.deepEqual([(await licence()).expiresAt, (await licence()).renewsAt], [soon, soon]);
+  assert.deepEqual([(await licence()).expiresAt, (await licence()).renewsAt], [endsAfter(soon), soon]);
 });
 
 test("the email comes from the event when the subscription has none", async () => {
@@ -120,7 +131,7 @@ test("an older invoice after a newer one never moves the expiry back", async () 
   // A late checkout event carries the first period too.
   await handleEvent(session(), api, send);
   const l = await licence();
-  assert.deepEqual([l.expiresAt, l.renewsAt, sent.length, await counts()], [y2029, y2029, 1, [1, 2]]);
+  assert.deepEqual([l.expiresAt, l.renewsAt, sent.length, await counts()], [endsAfter(y2029), y2029, 1, [1, 2]]);
   assert.equal((await prisma.payment.findUniqueOrThrow({ where: { stripeInvoiceId: "in_2" } })).kind, "renewal");
 });
 
@@ -131,7 +142,7 @@ test("an invoice gives only the period it paid for, not the one the subscription
   assert.deepEqual(await counts(), [0, 0]);
   await handleEvent(paid(), api, send);
   const l = await licence();
-  assert.deepEqual([l.expiresAt, l.renewal], [y2028, "past_due"]);
+  assert.deepEqual([l.expiresAt, l.renewal], [endsAfter(y2028), "past_due"]);
 });
 
 test("a full refund revokes and cancels, and a later renewal leaves it revoked", async () => {
@@ -139,8 +150,8 @@ test("a full refund revokes and cancels, and a later renewal leaves it revoked",
   await handleEvent(paid("in_1"), api, send);
   await handleEvent(refunded(1199), api, send);
   await handleEvent(refunded(1199), api, send);
+  assert.equal(await revokedNotices(), 1);
   assert.deepEqual(sent.map(([, mail]) => mail.subject), ["Your InziteAudio licence", "Your InziteAudio key has been stopped"]);
-  assert.equal(await prisma.licenceNotice.count({ where: { kind: "revoked" } }), 1);
   let l = await licence();
   assert.deepEqual([l.isRevoked, l.renewal], [true, "ended"]);
   const p = await prisma.payment.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
@@ -158,6 +169,7 @@ test("a refund is found by the payment intent", async () => {
   const api = fakeStripe({ cancelNow: async (id) => void cancelled.push(id) });
   await handleEvent(paid(), api, recorder().send);
   await handleEvent(refunded(1199, { id: "ch_other" }), api, recorder().send);
+  assert.equal(await revokedNotices(), 1);
   assert.equal((await licence()).isRevoked, true);
   assert.deepEqual(cancelled, ["sub_1"]);
 });
@@ -166,6 +178,7 @@ test("a cancel that fails is passed on, with the refund recorded, and done when 
   await handleEvent(paid(), fakeStripe(), recorder().send);
   const down = fakeStripe({ cancelNow: async () => { throw new Error("Stripe can't be reached"); } });
   await assert.rejects(handleEvent(refunded(1199), down, recorder().send), /can't be reached/);
+  assert.equal(await revokedNotices(), 1);
   const l = await licence(), p = await prisma.payment.findFirstOrThrow();
   assert.deepEqual([l.isRevoked, l.renewal, p.status, p.refundedPence], [true, "ended", "refunded", 1199]);
   const cancelled: string[] = [];
@@ -237,7 +250,7 @@ test("the key is still sent if the work after making the licence fails", async (
   assert.equal(sent.length, 1);
   // Stripe tries again, and the licence gets its period.
   await handleEvent(session(), fakeStripe(), send);
-  assert.deepEqual([(await licence()).expiresAt, sent.length, await counts()], [y2028, 1, [1, 0]]);
+  assert.deepEqual([(await licence()).expiresAt, sent.length, await counts()], [endsAfter(y2028), 1, [1, 0]]);
 });
 
 test("a database failure is passed on, so that Stripe tries again", async () => {
@@ -262,6 +275,68 @@ test("the renewal state follows Stripe as it is now, and ended stays ended", asy
   assert.equal(await state(deleted), "ended");
   assert.equal(await state(updated, at("active")), "ended");
   assert.equal(await state(paid(), at("active")), "ended");
+});
+
+test("the margin is two days", () => {
+  assert.equal(RENEWAL_MARGIN_DAYS, 2);
+});
+
+test("a licence still works while a renewal is being charged, and the payment moves its end on", async () => {
+  const api = fakeStripe({ invoice: twoYears }), { sent, send } = recorder();
+  await handleEvent(paid("in_1"), api, send);
+  const { key } = (await spendLink(token(sent[0][1])))!;
+  const ask = () => check({ app: apps.inziteaudio, device: "a".repeat(64), nonce: "abcdefghijklmnop", key }, new Date(y2028.getTime() + 3600_000));
+  assert.ok("pass" in (await ask()), "an hour after the period end, before invoice.paid");
+  await handleEvent(paid("in_2"), api, send);
+  const l = await licence();
+  assert.deepEqual([l.expiresAt, l.renewsAt], [endsAfter(y2029), y2029]);
+});
+
+test("a full refund that arrives before its invoice still revokes and cancels once", async () => {
+  const api = fakeStripe({ invoice: async (i) => invoiceFacts(i.id, { refundedPence: 1199 }) }), { sent, send } = recorder();
+  await handleEvent(refunded(1199), api, send);
+  assert.deepEqual([await counts(), api.calls], [[0, 0], []]);
+  await handleEvent(paid(), api, send);
+  assert.equal(await revokedNotices(), 1);
+  const p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([p.status, p.refundedPence], ["refunded", 1199]);
+  const l = await licence();
+  assert.deepEqual([l.isRevoked, l.renewal], [true, "ended"]);
+  assert.equal(api.calls.filter((c) => c === "cancelNow").length, 1);
+  assert.equal(sent.filter(([, mail]) => mail.subject.endsWith("has been stopped")).length, 1);
+});
+
+test("a partial refund that arrives before its invoice is noted on the payment", async () => {
+  const api = fakeStripe({ invoice: async (i) => invoiceFacts(i.id, { refundedPence: 500 }) });
+  await handleEvent(paid(), api, recorder().send);
+  const p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([p.status, p.refundedPence, (await licence()).isRevoked], ["partly_refunded", 500, false]);
+  assert.ok(!api.calls.includes("cancelNow"));
+});
+
+test("a refund is answered without waiting for the notice email", async () => {
+  await handleEvent(paid(), fakeStripe(), recorder().send);
+  let deliver = () => {};
+  const mail = new Promise<void>((done) => void (deliver = done));
+  const answered = await Promise.race([
+    handleEvent(refunded(1199), fakeStripe(), () => mail).then(() => true),
+    new Promise<boolean>((done) => setTimeout(done, 2000, false)),
+  ]);
+  deliver();
+  assert.equal(answered, true);
+  assert.equal(await revokedNotices(), 1);
+});
+
+test("the renewal state of a revoked licence still follows Stripe, and ended stays ended", async () => {
+  await handleEvent(session(), fakeStripe(), recorder().send);
+  await prisma.licence.updateMany({ data: { isRevoked: true } });
+  const cancelling = fakeStripe({ subscription: async () => subFacts({ renewal: "cancelling" }) });
+  const updated = event("customer.subscription.updated", { id: "sub_1" });
+  await handleEvent(updated, cancelling, recorder().send);
+  assert.equal((await licence()).renewal, "cancelling");
+  await handleEvent(event("customer.subscription.deleted", { id: "sub_1" }), fakeStripe(), recorder().send);
+  await handleEvent(updated, cancelling, recorder().send);
+  assert.deepEqual([(await licence()).renewal, (await licence()).isRevoked], ["ended", true]);
 });
 
 test("licences made by hand are not touched", async () => {

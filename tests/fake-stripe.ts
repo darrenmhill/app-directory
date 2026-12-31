@@ -9,7 +9,7 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     subscription: async (id) => ({ id, customerId: "cus_1", app: "inziteaudio", email: "a@example.com", renewal: "active", periodEnd }),
     invoice: async (invoice) => ({
       id: invoice.id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "a@example.com",
-      amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd,
+      amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd, refundedPence: 0,
     }),
     checkout: async () => "https://checkout.stripe.com/c/pay/cs_test_1",
     tax: async () => ({ taxPence: 200, ratePercent: 20 }),

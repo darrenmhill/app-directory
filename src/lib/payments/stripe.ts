@@ -4,14 +4,14 @@
 // Invoice: id, parent.subscription_details.subscription, billing_reason, customer_email,
 //   customer_address.country, amount_paid, total_taxes[].amount, currency, lines.data[].period.end
 // Invoice's payment (not on the invoice): invoicePayments.list → data[].payment
-//   { type, payment_intent (.latest_charge), charge }
+//   { type, payment_intent (.latest_charge .amount_refunded), charge (.amount_refunded) }
 // Charge: id, payment_intent, amount, amount_refunded
 // Tax calculation: tax_amount_exclusive, tax_breakdown[0].tax_rate_details.percentage_decimal
 import Stripe from "stripe";
 
 export type Renewal = "active" | "cancelling" | "past_due" | "ended";
 export interface SubscriptionFacts { id: string; customerId: string; app: string | null; email: string; renewal: Renewal; periodEnd: Date }
-export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date }
+export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date; refundedPence: number }
 export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
 export interface TaxQuote { taxPence: number; ratePercent: number }
 
@@ -55,6 +55,27 @@ export function chargeFacts(c: Stripe.Charge): ChargeFacts {
   return { id: c.id, paymentIntentId: idOf(c.payment_intent), amountPence: c.amount, refundedPence: c.amount_refunded };
 }
 
+/** `payment` is how the invoice was paid, with its payment intent's charge, or its charge, expanded. */
+export function invoiceFacts(invoice: Stripe.Invoice, payment: Stripe.InvoicePayment.Payment | undefined): InvoiceFacts {
+  const intent = payment?.payment_intent;
+  const charge = typeof intent === "object" ? intent.latest_charge : payment?.charge;
+  return {
+    id: invoice.id,
+    subscriptionId: idOf(invoice.parent?.subscription_details?.subscription),
+    paymentIntentId: idOf(intent),
+    chargeId: idOf(charge),
+    email: invoice.customer_email ?? "",
+    amountPence: invoice.amount_paid,
+    taxPence: (invoice.total_taxes ?? []).reduce((sum, tax) => sum + tax.amount, 0),
+    country: invoice.customer_address?.country ?? "",
+    currency: invoice.currency,
+    kind: invoice.billing_reason === "subscription_create" ? "new" : "renewal",
+    // The line's period is what was paid for; invoice.period_end is not.
+    periodEnd: date(Math.max(...invoice.lines.data.map((line) => line.period.end))),
+    refundedPence: typeof charge === "object" ? (charge?.amount_refunded ?? 0) : 0,
+  };
+}
+
 /**
  * Ends a subscription now. One that has already ended, or is gone, counts as done; any
  * other failure is thrown, because the customer would go on being billed.
@@ -81,23 +102,9 @@ function adapter(stripe: Stripe, webhookSecret: string): StripeApi {
     },
 
     async invoice(invoice) {
-      const { data } = await stripe.invoicePayments.list({ invoice: invoice.id, status: "paid", expand: ["data.payment.payment_intent"] });
-      const payment = data[0]?.payment;
-      const intent = payment?.payment_intent;
-      return {
-        id: invoice.id,
-        subscriptionId: idOf(invoice.parent?.subscription_details?.subscription),
-        paymentIntentId: idOf(intent),
-        chargeId: idOf(typeof intent === "object" ? intent.latest_charge : payment?.charge),
-        email: invoice.customer_email ?? "",
-        amountPence: invoice.amount_paid,
-        taxPence: (invoice.total_taxes ?? []).reduce((sum, tax) => sum + tax.amount, 0),
-        country: invoice.customer_address?.country ?? "",
-        currency: invoice.currency,
-        kind: invoice.billing_reason === "subscription_create" ? "new" : "renewal",
-        // The line's period is what was paid for; invoice.period_end is not.
-        periodEnd: date(Math.max(...invoice.lines.data.map((line) => line.period.end))),
-      };
+      const expand = ["data.payment.payment_intent.latest_charge", "data.payment.charge"];
+      const { data } = await stripe.invoicePayments.list({ invoice: invoice.id, status: "paid", expand });
+      return invoiceFacts(invoice, data[0]?.payment);
     },
 
     async checkout(params) {

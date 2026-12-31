@@ -42,12 +42,17 @@ export async function notify(licenceId: string, kind: keyof typeof notices, keyE
   }
 }
 
-/** Revokes a licence, and tells the customer if this is what stopped the key. */
-export async function revoke(licenceId: string, send: Mailer, data: { renewal?: "ended" } = {}) {
+/**
+ * Revokes a licence, and tells the customer if this is what stopped the key.
+ * `waitForEmail: false` answers while the email is still being sent.
+ */
+export async function revoke(licenceId: string, send: Mailer, data: { renewal?: "ended" } = {}, waitForEmail = true) {
   // Only one of two callers at once finds it not yet revoked, so only one tells.
   const { count } = await prisma.licence.updateMany({ where: { id: licenceId, isRevoked: false }, data: { ...data, isRevoked: true } });
   const { keyEnd } = await prisma.licence.update({ where: { id: licenceId }, data });
-  if (count) await notify(licenceId, "revoked", keyEnd, send);
+  if (!count) return;
+  const told = notify(licenceId, "revoked", keyEnd, send);
+  if (waitForEmail) await told;
 }
 
 export const NO_LINKS = "Key links are not set up (KEY_LINK_SECRET). The old key still works.";

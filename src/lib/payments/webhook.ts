@@ -1,11 +1,12 @@
 // What Stripe's events do to licences and payments. Events come more than once, out of
 // order and side by side, so each write is one that is safe to repeat: expiry and refunds
-// only move forward, and an ended or revoked licence doesn't come back.
+// only move forward, an ended subscription stays ended, and no event restores a revoked licence.
 import type Stripe from "stripe";
 import { findApp } from "../apps";
 import { issue } from "../licensing";
 import { revoke } from "../licensing/notices";
 import { prisma } from "../prisma";
+import { RENEWAL_MARGIN_DAYS } from "./interval";
 import { deliverKey, type SendKey } from "./key-email";
 import { chargeFacts, type ChargeFacts, type Renewal, type StripeApi, type SubscriptionFacts } from "./stripe";
 
@@ -13,7 +14,7 @@ const idOf = (value: string | { id: string } | null | undefined) => (typeof valu
 
 async function setRenewal(subscriptionId: string, renewal: Renewal) {
   await prisma.licence.updateMany({
-    where: { stripeSubscriptionId: subscriptionId, isRevoked: false, OR: [{ renewal: null }, { renewal: { not: "ended" } }] },
+    where: { stripeSubscriptionId: subscriptionId, OR: [{ renewal: null }, { renewal: { not: "ended" } }] },
     data: { renewal },
   });
 }
@@ -26,17 +27,18 @@ async function refreshRenewal(subscriptionId: string | null, api: StripeApi) {
 
 /**
  * The subscription's licence, made and sent its key by whichever event comes first,
- * and good until at least the end of the period that was paid for.
+ * and good until a little after the end of the period that was paid for.
  */
 async function ensureLicence(sub: SubscriptionFacts & { app: string }, email: string, paidTo: Date, send: SendKey): Promise<string> {
   const { id, key } = await issue({ app: sub.app, email, reference: sub.id, note: "Stripe" });
+  const until = new Date(paidTo.getTime() + RENEWAL_MARGIN_DAYS * 24 * 3600 * 1000);
   try {
     // The first time, the paid period replaces the length a new licence starts with.
     await prisma.licence.updateMany({
       where: { id, stripeSubscriptionId: null },
-      data: { stripeSubscriptionId: sub.id, stripeCustomerId: sub.customerId, expiresAt: paidTo, renewsAt: paidTo },
+      data: { stripeSubscriptionId: sub.id, stripeCustomerId: sub.customerId, expiresAt: until, renewsAt: paidTo },
     });
-    await prisma.licence.updateMany({ where: { id, expiresAt: { lt: paidTo } }, data: { expiresAt: paidTo } });
+    await prisma.licence.updateMany({ where: { id, expiresAt: { lt: until } }, data: { expiresAt: until } });
     await prisma.licence.updateMany({ where: { id, OR: [{ renewsAt: null }, { renewsAt: { lt: paidTo } }] }, data: { renewsAt: paidTo } });
     await setRenewal(sub.id, sub.renewal);
   } finally {
@@ -86,12 +88,19 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
     },
     skipDuplicates: true,
   });
+  // A refund that came before this row was dropped, so it is applied now.
+  if (invoice.refundedPence > 0) {
+    const charge = { id: invoice.chargeId, paymentIntentId: invoice.paymentIntentId, refundedPence: invoice.refundedPence };
+    await chargeRefunded(charge, api, send);
+  }
 }
 
-async function chargeRefunded(charge: ChargeFacts, api: StripeApi, send: SendKey) {
+type Refund = Pick<ChargeFacts, "paymentIntentId" | "refundedPence"> & { id: string | null };
+
+async function chargeRefunded(charge: Refund, api: StripeApi, send: SendKey) {
   const include = { licence: true };
   const payment =
-    (await prisma.payment.findFirst({ where: { stripeChargeId: charge.id }, include })) ??
+    (charge.id ? await prisma.payment.findFirst({ where: { stripeChargeId: charge.id }, include }) : null) ??
     (charge.paymentIntentId ? await prisma.payment.findFirst({ where: { stripePaymentIntentId: charge.paymentIntentId }, include }) : null);
   if (!payment) return;
 
@@ -106,7 +115,8 @@ async function chargeRefunded(charge: ChargeFacts, api: StripeApi, send: SendKey
 
   // Done again on a repeat, in case it failed part way.
   const { id, stripeSubscriptionId } = payment.licence;
-  await revoke(id, send, { renewal: "ended" });
+  // Not waited for: a slow mail server would make Stripe give up on this answer and send again.
+  await revoke(id, send, { renewal: "ended" }, false);
   // Fails if Stripe can't cancel, so that the event comes again: it would go on billing.
   if (stripeSubscriptionId) await api.cancelNow(stripeSubscriptionId);
 }
