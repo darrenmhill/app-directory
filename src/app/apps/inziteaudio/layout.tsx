@@ -49,6 +49,8 @@ export default async function InziteAudioLayout({ children }: { children: React.
           <Link href={`${home}/karaoke`} className="hover:text-(--ia-text)">Karaoke</Link>
           <Link href={`${home}/buy`} className="hover:text-(--ia-text)">Buy a licence</Link>
           <Link href={`${home}/support`} className="hover:text-(--ia-text)">Support and feedback</Link>
+          <Link href={`${home}/terms`} className="hover:text-(--ia-text)">Terms</Link>
+          <Link href={`${home}/privacy`} className="hover:text-(--ia-text)">Privacy</Link>
           <a href="https://inzite.com" className="hover:text-(--ia-text)">More from Inzite</a>
         </div>
         <p className="mx-auto max-w-6xl px-5 pb-8 text-xs leading-relaxed text-(--ia-faint)">

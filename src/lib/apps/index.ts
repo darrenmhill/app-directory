@@ -61,7 +61,7 @@ export function findApp(slug: unknown): AppInfo | undefined {
 }
 
 const SITE = "https://apps.inzite.com";
-const pages = ["", "/karaoke", "/buy", "/support", "/download"];
+const pages = ["", "/karaoke", "/buy", "/support", "/download", "/terms", "/privacy"];
 
 export function appOnHost(host: string | null, among = Object.values(apps)): AppInfo | undefined {
   const name = host?.toLowerCase().split(":")[0];

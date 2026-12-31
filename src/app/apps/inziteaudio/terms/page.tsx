@@ -1,0 +1,40 @@
+/* eslint-disable react/jsx-key -- the sections never change places */
+import Link from "next/link";
+import { apps, length } from "@/lib/apps";
+import { basePath } from "@/lib/apps/base";
+import { downloadLink } from "@/lib/apps/legal";
+import { withTerms } from "@/lib/apps/terms";
+import { newestRelease } from "@/lib/releases";
+import { COMPANY, LegalPage } from "../legal-page";
+import { pageMetadata } from "../metadata";
+
+export const metadata = pageMetadata({ title: "InziteAudio terms", description: "The terms for using InziteAudio.", path: "/terms" });
+
+export default async function TermsPage() {
+  const app = await withTerms(apps.inziteaudio), home = await basePath(app), macs = app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`;
+  return (
+    <LegalPage
+      title="Terms of use"
+      intro={`These terms are between you and ${COMPANY}. By clicking Accept and download, you agree to them.`}
+      sections={[
+        ["Trying and buying", <><p>You can use InziteAudio free for {length(app.trialDays)} on each Mac. After that it needs a licence. Until then your music simply plays as it did before.</p><p>A licence is for InziteAudio only, on {macs} at a time, and lasts for the time shown when you get it. The price, and any right to cancel, are shown before you pay. A licence we give you free works in the same way.</p></>],
+        ["What you may do", <><p>You may install and use InziteAudio for yourself or for your work. Please don’t:</p><ul><li>share your licence key with others, sell it or publish it</li><li>get around the trial or the licence check</li><li>copy, change, sell or take apart the app, except where the law lets you</li></ul><p>We may end a licence that is used in these ways. InziteAudio belongs to Inzite Ltd. You get the right to use it, not to own it.</p></>],
+        ["Your music", <p>Only use InziteAudio with music you are allowed to use. You are responsible for having any permission you need, for example to play a converted track or a karaoke version in public, or to share it.</p>],
+        ["AI models from others", <p>Some features can use AI models that you download separately. We don’t make, supply or check them. Each has its own terms, and some don’t allow commercial use. Whether to download one, and keeping to its terms, is up to you.</p>],
+        ["What to expect", <><p>This is an early version. We work to make it good, but can’t promise that it never fails, suits every Mac or gets every key, chord or voice right. Keep a copy of files that matter to you, start at a low volume, and don’t rely on it where a failure could do harm.</p><p>We make no claims that any tuning, such as 432 Hz, is good for your health.</p></>],
+        ["Online checks and updates", <p>InziteAudio goes online to check your trial or licence and to look for updates. You choose when to install an update, and you can switch off the daily look. We may change the app or stop offering it.</p>],
+        ["If something goes wrong", <><p>Nothing here takes away rights the law gives you as a consumer, or limits our responsibility for death or injury caused by our negligence, for fraud, or for anything else the law doesn’t let us limit.</p><p>Beyond that, we aren’t responsible for losses neither of us could have expected, or for business losses such as lost profit or data. The most we will pay in total is what you paid for your licence in the past 12 months, or £50 if that is more.</p></>],
+        ["Changes and law", <><p>If we change these terms, we will put the new ones here and ask you to accept them at your next download. The law of England and Wales applies. If you are a consumer who lives elsewhere, you keep the protection of the law there and can go to your local courts.</p></>],
+        ["Questions", <p><Link href={`${home}/support`}>Write to us</Link>. How we handle your information is in our <Link href={`${home}/privacy`}>privacy policy</Link>.</p>],
+      ]}
+    >
+      {(await newestRelease(app.slug)) && (
+        <div className="mt-12 rounded-2xl bg-(--ia-panel) p-6 ring-1 ring-(--ia-line)">
+          <p className="leading-relaxed">Do you accept these terms, and have you read the <Link href={`${home}/privacy`} className="text-(--ia-accent) underline underline-offset-4">privacy policy</Link>?</p>
+          <a href={downloadLink(home)} className="mt-5 inline-block rounded-full bg-accent px-6 py-3 font-semibold text-[#06181e] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">Accept and download</a>
+          {!app.isRegistered && <p className="mt-4 text-sm text-(--ia-soft)">macOS stops this early version the first time. <Link href={`${home}/support`} className="text-(--ia-accent) underline underline-offset-4">See how to open it</Link>.</p>}
+        </div>
+      )}
+    </LegalPage>
+  );
+}

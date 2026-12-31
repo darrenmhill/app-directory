@@ -96,7 +96,7 @@ function countsharpPages(origin: string): MetadataRoute.Sitemap {
 
 // Apps with downloads and licences here, from src/lib/apps
 function appPages(app: AppInfo): MetadataRoute.Sitemap {
-  return ["", "/karaoke", "/buy", "/support"].map((page) => ({
+  return ["", "/karaoke", "/buy", "/support", "/terms", "/privacy"].map((page) => ({
     url: appUrl(app) + page,
     changeFrequency: "monthly",
     priority: page === "/karaoke" || !page ? 0.8 : 0.4,

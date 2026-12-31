@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 const Icon = ({ className }: { className: string }) => (
   // eslint-disable-next-line @next/next/no-img-element
@@ -64,23 +64,46 @@ export function Steps() {
   );
 }
 
-/** The download itself works without this script; with it, the steps appear as it starts. */
-export function DownloadLink({ href, className, children }: { href: string; className: string; children: React.ReactNode }) {
+const button = "rounded-full px-6 py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent";
+const filled = `${button} bg-accent text-[#06181e] hover:bg-accent-hover`;
+
+/** Asks to accept the terms, and shows the steps as the download starts. Without this script the link leads to the terms, which end with the same question. */
+export function DownloadLink({ base, download, showsSteps, className, children }: { base: string; download: string; showsSteps: boolean; className: string; children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [hasAccepted, setHasAccepted] = useState(false);
+  const close = () => dialog.current?.close();
+  const terms = (page: string, name: string) => <a href={`${base}/${page}`} target="_blank" className="font-semibold text-(--ia-accent) underline underline-offset-2">{name}</a>;
   return (
     <>
-      <a href={href} className={className} onClick={() => dialog.current?.showModal()}>{children}</a>
+      <a href={`${base}/terms`} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setHasAccepted(false); dialog.current?.showModal(); }}>{children}</a>
       <dialog
         ref={dialog}
-        aria-labelledby="first-opening-title"
-        onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+        aria-labelledby="download-title"
+        onClick={(e) => { if (e.target === e.currentTarget) close(); }}
         className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-(--ia-line-strong) bg-(--ia-page) p-0 text-left text-base font-normal text-(--ia-text) backdrop:bg-black/60"
       >
         <div className="max-h-[calc(100dvh-3rem)] overflow-y-auto p-6 sm:p-8">
-          <h2 id="first-opening-title" className="text-2xl font-bold tracking-tight">InziteAudio is downloading</h2>
-          <p className="mt-2 leading-relaxed text-(--ia-soft)">This early version isn’t registered with Apple yet, so macOS blocks it until you say it may open. You do this once.</p>
-          <Steps />
-          <button type="button" onClick={() => dialog.current?.close()} className="mt-7 rounded-full bg-accent px-6 py-2.5 font-semibold text-[#06181e] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">Got it</button>
+          <h2 id="download-title" className="text-2xl font-bold tracking-tight">{hasAccepted ? "InziteAudio is downloading" : "Before you download"}</h2>
+          {hasAccepted ? (
+            <>
+              {showsSteps && <><p className="mt-2 leading-relaxed text-(--ia-soft)">This early version isn’t registered with Apple yet, so macOS blocks it until you say it may open. You do this once.</p><Steps /></>}
+              <button type="button" onClick={close} className={`mt-7 ${filled}`}>Got it</button>
+            </>
+          ) : (
+            <>
+              <p className="mt-3 leading-relaxed">Please read and accept the {terms("terms", "terms of use")}. The {terms("privacy", "privacy policy")} says what we do with your information. In short:</p>
+              <ul className="mt-4 list-disc space-y-1.5 pl-5 leading-relaxed text-(--ia-soft)">
+                <li>It is free to try, then needs a licence.</li>
+                <li>Only use it with music you are allowed to use.</li>
+                <li>Your music stays on your Mac.</li>
+              </ul>
+              <div className="mt-7 flex flex-wrap gap-3">
+                {/* The page stays, so the steps can take the question's place. */}
+                <a href={download} onClick={() => setTimeout(() => setHasAccepted(true))} className={filled}>Accept and download</a>
+                <button type="button" onClick={close} className={`${button} border border-(--ia-line-strong)`}>Cancel</button>
+              </div>
+            </>
+          )}
         </div>
       </dialog>
     </>
