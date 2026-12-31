@@ -58,6 +58,11 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 6. Each year Stripe charges again; the webhook moves the licence expiry to the new period end. Stripe's own "upcoming renewal" reminder emails are switched on in the Stripe dashboard.
 7. The buy and support pages link to the Stripe Customer Portal login link (no-code portal; the customer signs in with a one-time code to their email). There the customer turns renewal off, changes the card, or gets invoices.
 
+### Price text
+
+- Buy page: "From £9.99 + VAT", with: "The total with your country's VAT is shown before you pay." ("From" because buyers outside the UK and EU pay no VAT.) Wording to be confirmed by the owner.
+- `/admin/apps`: the price field is labelled "Price before VAT".
+
 ### Checkout session (`src/lib/payments/checkout.ts`)
 
 - Refuses an unknown app, or an app whose `pricePence` is null (not on sale): 404.
@@ -65,7 +70,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 - Rate-limited per visitor with the existing sliding limit (same model as the contact form).
 - Builds the price from `withTerms(app)` for each session: `currency: gbp`, `unit_amount: pricePence`, `recurring` from `licenceDays` (365 × n → `year`, interval_count n; otherwise `day`). Existing subscribers keep the price they agreed to.
 - `metadata` on the session **and** on `subscription_data.metadata`: `app`, `consentAt` (ISO time). Subscription metadata is what later events read.
-- VAT (Inzite Ltd is VAT registered; owner decision 31 Dec 2026): `automatic_tax: { enabled: true }`, price `tax_behavior: inclusive`, a product tax code for electronically supplied software. Stripe Tax finds the buyer's location from the address Checkout collects and calculates UK VAT or the EU country's VAT (OSS). The subscription keeps automatic tax, so renewal invoices are taxed again at that time's rate.
+- VAT (Inzite Ltd is VAT registered; owner decision 31 Dec 2026): `automatic_tax: { enabled: true }`, price `tax_behavior: exclusive` (`pricePence` is the price before VAT; owner decision 31 Dec 2026), a product tax code for electronically supplied software. Stripe Tax finds the buyer's location from the address Checkout collects and calculates UK VAT or the EU country's VAT (OSS). The subscription keeps automatic tax, so renewal invoices are taxed again at that time's rate.
 - `success_url` = `<site><path>/buy/thanks`, `cancel_url` = `<site><path>/buy`.
 
 ### Webhook (`POST /api/stripe/webhook`, `src/lib/payments/webhook.ts`)
@@ -133,7 +138,7 @@ Owner tasks in the Stripe dashboard: make the webhook endpoint for the events ab
 - No grace period after a failed renewal.
 - "Cancel now" gives no automatic refund.
 - Thanks page does not show the key.
-- Prices are VAT-inclusive (`tax_behavior: inclusive`): the buyer pays the shown price everywhere; net income per sale changes with the buyer's VAT rate. Reason: UK price rules require prices shown to consumers to include VAT.
+- Prices are before VAT (`tax_behavior: exclusive`), owner decision: net income per sale is the same everywhere; the buyer's total changes with their VAT rate. Checkout shows the total with VAT before payment. Risk stated to the owner: UK price rules expect prices shown to consumers to include VAT. Buy-page wording: see "Price text".
 - No VAT reverse charge for business buyers.
 - Disputes not handled automatically.
 - Builder to confirm against current Stripe documentation: the maximum recurring interval, where the current period end is in the pinned API version (subscription item vs subscription), the event payload fields used, the product tax code, which address fields Checkout must collect for Stripe Tax, and the restricted-key permissions that automatic tax needs.
