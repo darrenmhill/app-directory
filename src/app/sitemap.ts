@@ -28,12 +28,71 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // Fall back to now if the database is unavailable
   }
 
+  const origin = siteUrl || "http://localhost:3000";
   return [
     {
-      url: `${siteUrl || "http://localhost:3000"}/`,
+      url: `${origin}/`,
       lastModified,
       changeFrequency: "weekly",
       priority: 1,
     },
+    {
+      url: `${origin}/contact`,
+      changeFrequency: "yearly",
+      priority: 0.5,
+    },
+    ...countsharpPages(origin),
+    ...realmquest2Pages(origin),
   ];
+}
+
+// RealmQuest 2.0 marketing site: English only at /realmquest2.
+// Keep in sync with the rewrites in next.config.ts.
+function realmquest2Pages(origin: string): MetadataRoute.Sitemap {
+  const pages = [
+    { path: "", changeFrequency: "monthly", priority: 0.8 },
+    { path: "/support", changeFrequency: "yearly", priority: 0.5 },
+    { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
+  ] as const;
+  return pages.map(({ path, changeFrequency, priority }) => ({
+    url: `${origin}/realmquest2${path}`,
+    changeFrequency,
+    priority,
+  }));
+}
+
+// CountSharp marketing site: English at /countsharp, translations at /countsharp/<lang>.
+// Keep in sync with the rewrites in next.config.ts and the hreflang links in public/countsharp.
+const countsharpLanguages: Record<string, string> = {
+  en: "",
+  es: "/es",
+  "es-MX": "/es-mx",
+  fr: "/fr",
+  de: "/de",
+  it: "/it",
+  "pt-BR": "/pt-br",
+  ja: "/ja",
+};
+
+function countsharpPages(origin: string): MetadataRoute.Sitemap {
+  const pages = [
+    { path: "", changeFrequency: "monthly", priority: 0.8 },
+    { path: "/support", changeFrequency: "yearly", priority: 0.5 },
+    { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
+  ] as const;
+  return Object.values(countsharpLanguages).flatMap((prefix) =>
+    pages.map(({ path, changeFrequency, priority }) => ({
+      url: `${origin}/countsharp${prefix}${path}`,
+      changeFrequency,
+      priority,
+      alternates: {
+        languages: {
+          ...Object.fromEntries(
+            Object.entries(countsharpLanguages).map(([lang, p]) => [lang, `${origin}/countsharp${p}${path}`]),
+          ),
+          "x-default": `${origin}/countsharp${path}`,
+        },
+      },
+    })),
+  );
 }

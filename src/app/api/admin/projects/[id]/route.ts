@@ -1,5 +1,6 @@
 import { verifyAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { captureUrl } from "@/lib/screenshot-source";
 import { captureScreenshot } from "@/lib/screenshots";
 import { isValidPublicUrl } from "@/lib/url-validation";
 import { NextRequest, NextResponse } from "next/server";
@@ -25,6 +26,26 @@ const updateSchema = z.object({
   displayOrder: z.number().int().min(0).max(9999).optional(),
 });
 
+// Leaves out screenshotData, which can be megabytes
+const projectSelect = {
+  id: true,
+  githubName: true,
+  displayName: true,
+  githubUrl: true,
+  shortDesc: true,
+  longDesc: true,
+  productionUrl: true,
+  isExcluded: true,
+  displayOrder: true,
+  language: true,
+  stars: true,
+  isPrivate: true,
+  screenshotUrl: true,
+  screenshotMime: true,
+  screenshotManual: true,
+  lastGithubSync: true,
+} as const;
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -36,23 +57,7 @@ export async function GET(
   const { id } = await params;
   const project = await prisma.project.findUnique({
     where: { id },
-    select: {
-      id: true,
-      githubName: true,
-      displayName: true,
-      githubUrl: true,
-      shortDesc: true,
-      longDesc: true,
-      productionUrl: true,
-      isExcluded: true,
-      displayOrder: true,
-      language: true,
-      stars: true,
-      isPrivate: true,
-      screenshotUrl: true,
-      screenshotMime: true,
-      lastGithubSync: true,
-    },
+    select: projectSelect,
   });
 
   if (!project) {
@@ -89,7 +94,7 @@ export async function PATCH(
 
   const existing = await prisma.project.findUnique({
     where: { id },
-    select: { productionUrl: true },
+    select: { productionUrl: true, screenshotUrl: true, screenshotManual: true },
   });
 
   if (!existing) {
@@ -99,17 +104,21 @@ export async function PATCH(
   const project = await prisma.project.update({
     where: { id },
     data: parsed.data,
+    select: projectSelect,
   });
 
-  // Auto-capture screenshot when production URL is set or changed
-  if (
-    parsed.data.productionUrl &&
-    parsed.data.productionUrl !== existing.productionUrl
-  ) {
-    captureScreenshot(id, parsed.data.productionUrl).catch((err) => {
+  // Capture a new screenshot when the URL it comes from is set or changed
+  const url = captureUrl(project);
+  const capturing = url !== null && url !== captureUrl(existing);
+  if (capturing) {
+    captureScreenshot(id, url).catch((err) => {
       console.error(`[SCREENSHOT] Failed to capture for ${id}:`, err);
     });
   }
 
-  return NextResponse.json({ ...project, hasScreenshot: !!project.screenshotMime });
+  return NextResponse.json({
+    ...project,
+    hasScreenshot: !!project.screenshotMime,
+    capturing,
+  });
 }

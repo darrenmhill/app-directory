@@ -14,7 +14,7 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
   }
   response.headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.microlink.io; connect-src 'self'; font-src 'self'; frame-ancestors 'none';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.microlink.io; connect-src 'self'; font-src 'self'; frame-ancestors 'none';"
   );
   return response;
 }
@@ -31,12 +31,27 @@ function addRobotsHeader(pathname: string, response: NextResponse): NextResponse
   return response;
 }
 
+function isFromAnotherSite(request: NextRequest): boolean {
+  if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
+  // Browsers always send Origin with these requests. It can be "null", which isn't a URL.
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  return !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host");
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const host = request.headers.get("host"), short = shortPath(host, pathname);
   if (short) {
     return addSecurityHeaders(NextResponse.redirect(new URL(short + request.nextUrl.search, `https://${host}`), 308));
+  }
+
+  // CSRF protection: other websites can't change anything through a visitor's browser
+  if (pathname.startsWith("/api/") && isFromAnotherSite(request)) {
+    return addSecurityHeaders(
+      NextResponse.json({ error: "CSRF validation failed" }, { status: 403 })
+    );
   }
 
   // Allow the login page and login API
@@ -56,20 +71,6 @@ export function middleware(request: NextRequest) {
       return addSecurityHeaders(
         NextResponse.redirect(new URL("/admin/login", request.url))
       );
-    }
-
-    // CSRF protection for state-changing requests
-    if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) {
-      const origin = request.headers.get("origin");
-      const host = request.headers.get("host");
-      if (origin && host) {
-        const originHost = new URL(origin).host;
-        if (originHost !== host) {
-          return addSecurityHeaders(
-            NextResponse.json({ error: "CSRF validation failed" }, { status: 403 })
-          );
-        }
-      }
     }
   }
 

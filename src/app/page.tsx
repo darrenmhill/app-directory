@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { apps } from "@/lib/apps";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { after } from "next/server";
 import { inOrder } from "@/lib/project-order";
 import { prisma } from "@/lib/prisma";
@@ -78,7 +78,9 @@ export default async function HomePage() {
             ...(project.language
               ? { programmingLanguage: project.language }
               : {}),
-            url: project.productionUrl || project.githubUrl,
+            ...(project.productionUrl || !project.isPrivate
+              ? { url: project.productionUrl || project.githubUrl }
+              : {}),
             ...(project.screenshotMime && siteUrl
               ? {
                   image: `${siteUrl}/api/screenshots/${project.id}?v=${project.updatedAt.getTime()}`,
@@ -113,6 +115,12 @@ export default async function HomePage() {
               A collection of projects and applications
             </p>
           </div>
+          <Link
+            href="/contact"
+            className="sm:ml-auto px-5 py-2.5 bg-accent text-primary font-medium rounded-lg hover:bg-accent-hover transition-colors"
+          >
+            Get in touch
+          </Link>
         </div>
       </header>
 

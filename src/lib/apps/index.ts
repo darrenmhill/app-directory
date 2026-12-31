@@ -8,7 +8,7 @@ export interface AppInfo {
   version: string;
   requires: string;
   /** Free time after first use. */
-  trialHours: number;
+  trialDays: number;
   /** How long one payment lasts. */
   licenceDays: number;
   /** Computers one licence works on at a time. */
@@ -27,7 +27,7 @@ export const apps: Record<string, AppInfo> = {
     tagline: "Hear everything on your Mac at 432 Hz",
     version: "1.0",
     requires: "macOS 14.2 or later, Apple silicon",
-    trialHours: 24,
+    trialDays: 7,
     licenceDays: 365,
     maxDevices: 2,
     price: "£9.99",

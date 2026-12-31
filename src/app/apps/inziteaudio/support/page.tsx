@@ -26,7 +26,7 @@ export default function SupportPage() {
           ))}
         </dl>
       </div>
-      <MessageForm app={app.slug} />
+      <MessageForm app={app.slug} turnstileSiteKey={process.env.TURNSTILE_SITE_KEY} />
     </main>
   );
 }

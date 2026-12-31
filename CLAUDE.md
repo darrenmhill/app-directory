@@ -18,6 +18,7 @@ App Directory is a personal portfolio website that auto-fetches GitHub repos fro
 npm run dev          # Start dev server (http://localhost:3000)
 npm run build        # Production build
 npm run lint         # ESLint
+npm test             # Unit tests (src/lib/__tests__)
 npx prisma generate  # Regenerate Prisma client after schema changes
 npx prisma db push   # Push schema changes to database
 ```
@@ -27,33 +28,61 @@ npx prisma db push   # Push schema changes to database
 ### Data Flow
 - GitHub API → `src/lib/github.ts` (fetch + 5min cache) → `src/lib/github-sync.ts` (upsert to DB)
 - Sync runs on-demand (admin button) or auto if stale (>1 hour) on public page load
+- New private repos start hidden (`isExcluded`) until shown in the admin panel
 - Sync only updates GitHub-sourced fields (`stars`, `language`, `githubUrl`), never overwrites admin-edited fields
 
 ### Auth
 - Simple password auth via `ADMIN_PASSWORD` env var
-- HMAC-signed HttpOnly cookie (`admin_session`)
+- HMAC-signed HttpOnly cookie (`admin_session`), valid for 24 hours and ended by logging out (`src/lib/session-token.ts`)
+- Failed logins lock the address for 1 minute, doubling up to 30 (`src/lib/login-rate-limit.ts`)
 - `src/middleware.ts` protects `/admin/*` and `/api/admin/*` routes
 - Full cookie verification in `src/lib/auth.ts`
 
 ### Screenshots
 - Stored as binary (`Bytes`) in PostgreSQL to survive Railway's ephemeral filesystem
 - Served via `/api/screenshots/[id]` with cache headers
-- Upload limit: 5MB, PNG/JPEG/WebP only
+- Source order (`src/lib/screenshot-source.ts`): Screenshot URL, then the admin's own image (`screenshotManual`), then the production URL. Automatic capture never replaces the admin's image, and uploads are refused (409) while a Screenshot URL is set
+- The edit page (`src/components/screenshot-input.tsx`) takes a pasted, dropped or chosen image and saves it immediately
+- Upload limit: 5MB, PNG/JPEG/WebP only. The browser re-encodes bigger images and other formats as JPEG first
+
+### Contact form
+- `/contact` posts to `/api/contact`, which emails `CONTACT_EMAIL` through SMTP. The visitor's address goes in Reply-To, because the mail server's domains reject mail with a forged From
+- Each message is saved (`ContactMessage`) before it is emailed, and listed at `/admin/messages`, where it can be deleted. The visitor only sees an error if both fail
+- Limits per hour: 5 messages per visitor, 30 emails in total (after that messages are only saved) and 100 messages in total, plus a hidden field that catches bots. An IPv6 /64 network counts as one visitor (`src/lib/client-ip.ts`)
+- Cloudflare Turnstile checks each sender is a person when its two keys are set (`src/lib/turnstile.ts`). If Cloudflare can't be reached, messages are refused rather than let through unchecked
+- Public endpoints that take JSON read it with `readJson`, which caps the size. `src/middleware.ts` refuses changes sent from other websites
 
 ### Key Routes
 | Route | Purpose |
 |-------|---------|
 | `/` | Public project grid (server component) |
+| `/contact` | Contact form |
 | `/admin` | Project management table |
-| `/admin/projects/[id]` | Edit project details + upload screenshot |
+| `/admin/messages` | Messages from the contact form |
+| `/admin/projects/[id]` | Edit project details + add a screenshot |
 | `/api/admin/sync` | Trigger GitHub repo sync |
+
+### App marketing sites
+- Static sites for individual apps live in `public/<app>/` (e.g. `public/countsharp/`: home page, support, privacy policy)
+- Clean URLs (`/countsharp`, `/countsharp/privacy`, `/countsharp/support`) are rewrites in `next.config.ts`, and the pages are in `src/app/sitemap.ts`
+- Pages link with absolute paths (`/countsharp/...`), because Next.js redirects `/countsharp/` to `/countsharp` and relative links would then resolve from `/`
+- The App Store listings use these URLs, so keep them stable
+- Translations: `es` (Spain), `es-mx`, `fr`, `de`, `it`, `pt-br`, `ja` at `/countsharp/<lang>`, `/countsharp/<lang>/support` and `/countsharp/<lang>/privacy`; English stays at the URLs above. Files are `public/countsharp/<lang>/{index,support,privacy}.html`, sharing `/countsharp/style.css` and `/countsharp/img/`. Two regex rewrites (`:lang(es|es-mx|fr|de|it|pt-br|ja)`) serve them, and `src/app/sitemap.ts` lists every language with hreflang alternates
+- Every page (English too) has `<link rel="alternate" hreflang>` for all eight languages plus `x-default` (English), and a language switcher (`nav.lang-switcher`) linking to the same page in each language. Adding a language means updating the rewrites, the sitemap list, and the hreflang block and switcher on every page
+- Blackjack and Apple terms follow the App Store listing translations (`store/listing-localizations.json` in the cardcount repo). Translated home pages say the app is in English; translated privacy policies say the English version prevails
 
 ## Environment Variables
 
 | Variable | Required | Purpose |
 |----------|----------|---------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `ADMIN_USERNAME` | Yes | Admin panel user name |
 | `ADMIN_PASSWORD` | Yes | Admin panel password |
+| `COOKIE_SECRET` | Yes | Signs admin sessions. Changing it logs everyone out |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | For the contact form | Mailbox the form sends from |
+| `SMTP_PORT` | No | Default 587 (STARTTLS); 465 uses TLS from the start |
+| `CONTACT_EMAIL` | For the contact form | Where messages go |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | Cloudflare Turnstile bot check on the contact form. Set both or neither |
 | `GITHUB_TOKEN` | No | GitHub API token (higher rate limits, private repo access) |
 | `NEXT_PUBLIC_SITE_TITLE` | No | Site heading (default: "App Directory") |
 | `NEXT_PUBLIC_SITE_DESCRIPTION` | No | Meta/OG description for SEO |
@@ -76,3 +105,4 @@ npx prisma db push   # Push schema changes to database
 - Generated client lives in `src/generated/prisma/` (gitignored)
 - Import from `@/generated/prisma/client`, not `@prisma/client`
 - After schema changes: `npx prisma generate && npx prisma db push`
+- Deploys don't update the live database. Run `prisma db push` against it before releasing a schema change, or GitHub sync and the admin pages will fail while the health check still passes

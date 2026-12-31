@@ -13,7 +13,7 @@ import songsLight from "./pictures/songs-light.png";
 import { PitchPlayer } from "./pitch-player";
 
 const app = apps.inziteaudio;
-const description = "InziteAudio retunes the music on your Mac from 440 Hz to 432 Hz as it plays, app by app, without changing its speed. Free for 24 hours.";
+const description = "InziteAudio retunes the music on your Mac from 440 Hz to 432 Hz as it plays, app by app, without changing its speed. Free for 7 days.";
 
 export const metadata: Metadata = {
   title: { absolute: "InziteAudio: hear your Mac at 432 Hz" },
@@ -67,13 +67,18 @@ const specs: [string, string][] = [
   ["Permission", "macOS asks once whether InziteAudio may record system audio. It needs that to hear what it converts."],
 ];
 
+// Until the app is signed with an Apple developer account.
+const FIRST_OPENING =
+  "Drag InziteAudio into Applications and open it. macOS will say that it can’t check the app, because this early version isn’t registered with Apple yet. Close that message, open System Settings, then Privacy & Security, scroll down and choose Open Anyway. You do this once. If you would rather wait for the registered version, that is fine too.";
+
 const questions: [string, string][] = [
+  ["How do I open it the first time?", FIRST_OPENING],
   ["Does it change the files or my playlists?", "No. It works on the sound on its way to your speakers. Your own files are only ever copied, never changed."],
   ["Does my music leave my Mac?", "No. Everything is worked out on your Mac. To check your licence, the app sends the licence key, its version and a number made from your Mac’s hardware that doesn’t say whose it is."],
-  ["Do I need to be online?", "Once to start the free day, and about every two weeks with a licence."],
+  ["Do I need to be online?", "Once to start the free week, and about every two weeks with a licence."],
   ["Is 432 Hz better?", "That is for your ears to decide. Some people like the slightly lower, warmer sound. We don’t claim that it does anything for your health."],
   ["What does the AI Mixer need?", "It works out of the box with the voice separation that is built into macOS. For separate drums, bass, guitar and piano you add an AI model yourself. These come from their own authors, with their own terms, and are for experimental use only. None comes with the app."],
-  ["What happens after 24 hours?", "Your music simply plays as it did before, until you add a licence."],
+  ["What happens after 7 days?", "Your music simply plays as it did before, until you add a licence."],
 ];
 
 export default async function InziteAudioPage() {
@@ -101,7 +106,7 @@ export default async function InziteAudioPage() {
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
           <DownloadButton app={app} />
           <p className="text-sm leading-relaxed text-(--ia-faint)">
-            Free for {app.trialHours} hours. No account, no card.<br />{app.requires}
+            Free for {app.trialDays} days. No account, no card.<br />{app.requires}<br /><a href="#first-opening" className="underline underline-offset-2 hover:text-(--ia-text)">Opening it the first time takes one extra step</a>
           </p>
         </div>
         <div className="mt-14">
@@ -190,9 +195,9 @@ export default async function InziteAudioPage() {
       <section id="licence" className="scroll-mt-8 bg-accent text-[#06181e]">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-20 md:grid-cols-[1.4fr_1fr]">
           <div>
-            <h2 className="text-balance text-4xl font-bold tracking-tight">Try all of it for {app.trialHours} hours</h2>
+            <h2 className="text-balance text-4xl font-bold tracking-tight">Try all of it for {app.trialDays} days</h2>
             <p className="mt-4 max-w-xl text-lg leading-relaxed">
-              Nothing is held back in the free day, which starts when you first switch it on. After that, a licence covers up to {app.maxDevices} Macs{app.price ? `, for ${app.price} a year` : " for a year"}.
+              Nothing is held back in the free week, which starts when you first switch it on. After that, a licence covers up to {app.maxDevices} Macs{app.price ? `, for ${app.price} a year` : " for a year"}.
             </p>
           </div>
           <div className="flex flex-col items-start gap-4 md:items-end">
@@ -207,7 +212,7 @@ export default async function InziteAudioPage() {
         <h2 className="text-4xl font-bold tracking-tight">Questions</h2>
         <div className="mt-8 divide-y divide-(--ia-line) border-y border-(--ia-line)">
           {questions.map(([question, answer]) => (
-            <details key={question} className="group py-5">
+            <details key={question} id={answer === FIRST_OPENING ? "first-opening" : undefined} open={answer === FIRST_OPENING} className="group scroll-mt-8 py-5">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold [&::-webkit-details-marker]:hidden">
                 {question}
                 <span aria-hidden className="text-2xl leading-none text-(--ia-accent) transition-transform group-open:rotate-45 motion-reduce:transition-none">+</span>

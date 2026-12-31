@@ -4,8 +4,7 @@ import { findApp, type AppInfo } from "@/lib/apps";
 import { hashKey, makeKey, tidyKey } from "./keys";
 import { seal, type Pass } from "./pass";
 
-const HOUR = 3600 * 1000;
-const DAY = 24 * HOUR;
+const DAY = 24 * 3600 * 1000;
 /** How long a licensed app works without reaching the server. */
 export const OFFLINE_DAYS = 14;
 
@@ -31,7 +30,7 @@ async function checkTrial({ app, device, nonce, version = "" }: Question, now: D
   // The first start counts, whatever is deleted or reinstalled on the computer since.
   const trial = await prisma.trial.upsert({
     where: { app_device: { app: app.slug, device } },
-    create: { app: app.slug, device, startedAt: now, endsAt: new Date(now.getTime() + app.trialHours * HOUR), appVersion: version, lastSeen: now },
+    create: { app: app.slug, device, startedAt: now, endsAt: new Date(now.getTime() + app.trialDays * DAY), appVersion: version, lastSeen: now },
     update: { appVersion: version, lastSeen: now },
   });
   if (trial.endsAt <= now) return { problem: "trial-over", endedAt: seconds(trial.endsAt) };

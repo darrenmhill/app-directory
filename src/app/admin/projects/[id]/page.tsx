@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import ScreenshotInput from "@/components/screenshot-input";
 
 interface Project {
   id: string;
@@ -18,6 +19,7 @@ interface Project {
   language: string | null;
   stars: number;
   hasScreenshot: boolean;
+  screenshotManual: boolean;
 }
 
 export default function AdminProjectEditPage() {
@@ -25,9 +27,10 @@ export default function AdminProjectEditPage() {
   const router = useRouter();
   const [project, setProject] = useState<Project | null>(null);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
-  const [screenshotVersion, setScreenshotVersion] = useState(() => Date.now());
+  const [saveError, setSaveError] = useState("");
+  // The screenshot section follows the saved URL, not the one being typed
+  const [savedScreenshotUrl, setSavedScreenshotUrl] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/admin/projects/${params.id}`)
@@ -38,7 +41,11 @@ export default function AdminProjectEditPage() {
         }
         return res.json();
       })
-      .then((data) => data && setProject(data));
+      .then((data) => {
+        if (!data) return;
+        setProject(data);
+        setSavedScreenshotUrl(data.screenshotUrl);
+      });
   }, [params.id, router]);
 
   async function handleSave(e: React.FormEvent) {
@@ -46,57 +53,48 @@ export default function AdminProjectEditPage() {
     if (!project) return;
     setSaving(true);
     setMessage("");
+    setSaveError("");
 
-    const res = await fetch(`/api/admin/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        displayName: project.displayName || null,
-        shortDesc: project.shortDesc,
-        longDesc: project.longDesc,
-        productionUrl: project.productionUrl || null,
-        screenshotUrl: project.screenshotUrl || null,
-        isExcluded: project.isExcluded,
-        displayOrder: project.displayOrder,
-      }),
-    });
+    try {
+      const res = await fetch(`/api/admin/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          displayName: project.displayName || null,
+          shortDesc: project.shortDesc,
+          longDesc: project.longDesc,
+          productionUrl: project.productionUrl || null,
+          screenshotUrl: project.screenshotUrl || null,
+          isExcluded: project.isExcluded,
+          displayOrder: project.displayOrder,
+        }),
+      });
+      const body = await res.json().catch(() => null);
 
-    setSaving(false);
-    if (!res.ok) {
-      setMessage("Not saved. Check the fields and try again.");
-      return;
+      if (!res.ok) {
+        const fields = Object.entries(body?.details ?? {})
+          .map(([field, errors]) => `${field}: ${(errors as string[]).join(", ")}`)
+          .join("; ");
+        setSaveError(
+          res.status === 401
+            ? "Not saved. Your session has expired, so log in again."
+            : `Not saved. ${fields || body?.error || "Try again."}`
+        );
+        return;
+      }
+
+      setSavedScreenshotUrl(body.screenshotUrl);
+      setMessage(
+        body.capturing
+          ? "Saved! Capturing a new screenshot. Reload in a few seconds to see it."
+          : "Saved!"
+      );
+      setTimeout(() => setMessage(""), body.capturing ? 10000 : 2000);
+    } catch {
+      setSaveError("Not saved. Check your connection and try again.");
+    } finally {
+      setSaving(false);
     }
-    setMessage("Saved!");
-    setTimeout(() => setMessage(""), 2000);
-  }
-
-  async function handleScreenshotUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !project) return;
-    setUploading(true);
-
-    const formData = new FormData();
-    formData.append("screenshot", file);
-
-    const res = await fetch(`/api/admin/projects/${project.id}/screenshot`, {
-      method: "POST",
-      body: formData,
-    });
-
-    if (res.ok) {
-      setProject({ ...project, hasScreenshot: true });
-      setScreenshotVersion(Date.now());
-    }
-    setUploading(false);
-    e.target.value = "";
-  }
-
-  async function handleScreenshotDelete() {
-    if (!project) return;
-    await fetch(`/api/admin/projects/${project.id}/screenshot`, {
-      method: "DELETE",
-    });
-    setProject({ ...project, hasScreenshot: false });
   }
 
   if (!project) {
@@ -118,6 +116,15 @@ export default function AdminProjectEditPage() {
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
+        <ScreenshotInput
+          projectId={project.id}
+          projectName={project.githubName}
+          screenshotUrl={savedScreenshotUrl}
+          hasScreenshot={project.hasScreenshot}
+          screenshotManual={project.screenshotManual}
+          onChange={(state) => setProject((prev) => prev && { ...prev, ...state })}
+        />
+
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Display Name
@@ -189,11 +196,11 @@ export default function AdminProjectEditPage() {
             onChange={(e) =>
               setProject({ ...project, screenshotUrl: e.target.value })
             }
-            placeholder="https://... (overrides production URL for screenshot capture)"
+            placeholder="https://..."
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
           />
           <p className="mt-1 text-xs text-gray-500">
-            If set, this URL is used for screenshot capture instead of the production URL.
+            If set, the screenshot is always captured from here. Leave blank to add your own image above, or to capture from the production URL.
           </p>
         </div>
 
@@ -235,39 +242,6 @@ export default function AdminProjectEditPage() {
           </label>
         </div>
 
-        {/* Screenshot */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Screenshot
-          </label>
-          {project.hasScreenshot && (
-            <div className="mb-3">
-              <img
-                src={`/api/screenshots/${project.id}?v=${screenshotVersion}`}
-                alt={`${project.githubName} screenshot`}
-                className="w-full max-w-md rounded-lg border border-gray-200"
-              />
-              <button
-                type="button"
-                onClick={handleScreenshotDelete}
-                className="mt-2 text-sm text-red-600 hover:text-red-800"
-              >
-                Remove screenshot
-              </button>
-            </div>
-          )}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={handleScreenshotUpload}
-            disabled={uploading}
-            className="text-sm text-gray-600"
-          />
-          {uploading && (
-            <p className="mt-1 text-sm text-gray-500">Uploading...</p>
-          )}
-        </div>
-
         <div className="flex flex-wrap items-center gap-3 md:gap-4 pt-4 border-t border-gray-200">
           <button
             type="submit"
@@ -279,6 +253,11 @@ export default function AdminProjectEditPage() {
           {message && (
             <span className="text-sm text-green-600 font-medium">
               {message}
+            </span>
+          )}
+          {saveError && (
+            <span role="alert" className="text-sm text-red-600 font-medium">
+              {saveError}
             </span>
           )}
           <a

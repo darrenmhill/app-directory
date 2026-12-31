@@ -3,8 +3,29 @@ import { hostRewrites } from "./src/lib/apps";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  rewrites: async () => ({ beforeFiles: hostRewrites() }),
+  // Pictures are made at the size they are shown, so turn off the public /_next/image endpoint
+  images: { unoptimized: true },
   serverExternalPackages: ["@prisma/client"],
+  // App marketing sites are static files in public/<app>/; serve them at clean URLs
+  async rewrites() {
+    const sites = [
+      { source: "/countsharp", destination: "/countsharp/index.html" },
+      { source: "/countsharp/privacy", destination: "/countsharp/privacy.html" },
+      { source: "/countsharp/support", destination: "/countsharp/support.html" },
+      // Translations live in public/countsharp/<lang>/ (English stays at the URLs above)
+      { source: "/countsharp/:lang(es|es-mx|fr|de|it|pt-br|ja)", destination: "/countsharp/:lang/index.html" },
+      {
+        source: "/countsharp/:lang(es|es-mx|fr|de|it|pt-br|ja)/:page(privacy|support)",
+        destination: "/countsharp/:lang/:page.html",
+      },
+      // RealmQuest 2.0 marketing site (English only for now)
+      { source: "/realmquest2", destination: "/realmquest2/index.html" },
+      { source: "/realmquest2/privacy", destination: "/realmquest2/privacy.html" },
+      { source: "/realmquest2/support", destination: "/realmquest2/support.html" },
+    ];
+    // Before files, so that "/" of an app's own address is its page
+    return { beforeFiles: hostRewrites(), afterFiles: sites, fallback: [] };
+  },
 };
 
 export default nextConfig;

@@ -28,11 +28,11 @@ beforeEach(async () => {
 });
 after(() => prisma.$disconnect());
 
-test("a trial lasts 24 hours from the first use, once for each computer and app", async () => {
+test("a trial lasts 7 days from the first use, once for each computer and app", async () => {
   const pass = open(await check({ app, device: device(1), nonce }, start));
-  assert.deepEqual([pass.kind, pass.until, pass.refresh, pass.nonce, pass.device, pass.app], ["trial", hours(24).getTime() / 1000, pass.until, nonce, device(1), "inziteaudio"]);
-  assert.equal(open(await check({ app, device: device(1), nonce }, hours(23))).until, pass.until);
-  assert.deepEqual(await check({ app, device: device(1), nonce }, hours(24)), { problem: "trial-over", endedAt: pass.until });
+  assert.deepEqual([pass.kind, pass.until, pass.refresh, pass.nonce, pass.device, pass.app], ["trial", days(7).getTime() / 1000, pass.until, nonce, device(1), "inziteaudio"]);
+  assert.equal(open(await check({ app, device: device(1), nonce }, hours(167))).until, pass.until);
+  assert.deepEqual(await check({ app, device: device(1), nonce }, days(7)), { problem: "trial-over", endedAt: pass.until });
   assert.deepEqual(await check({ app, device: device(1), nonce }, days(400)), { problem: "trial-over", endedAt: pass.until });
   assert.equal(open(await check({ app, device: device(2), nonce }, days(400))).kind, "trial");
   assert.equal(open(await check({ app: other, device: device(1), nonce }, days(400))).app, "another");
