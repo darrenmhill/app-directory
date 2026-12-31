@@ -18,7 +18,7 @@ App Directory is a personal portfolio website that auto-fetches GitHub repos fro
 npm run dev          # Start dev server (http://localhost:3000)
 npm run build        # Production build
 npm run lint         # ESLint
-npm test             # Unit tests (src/lib/__tests__)
+npm test             # Tests (src/lib/__tests__ and tests/; many need a test database)
 npx prisma generate  # Regenerate Prisma client after schema changes
 npx prisma db push   # Push schema changes to database
 ```
@@ -79,10 +79,14 @@ npx prisma db push   # Push schema changes to database
 | `ADMIN_USERNAME` | Yes | Admin panel user name |
 | `ADMIN_PASSWORD` | Yes | Admin panel password |
 | `COOKIE_SECRET` | Yes | Signs admin sessions. Changing it logs everyone out |
-| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | For the contact form | Mailbox the form sends from |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | For the contact form and licence emails | Mailbox all email is sent from |
 | `SMTP_PORT` | No | Default 587 (STARTTLS); 465 uses TLS from the start |
-| `CONTACT_EMAIL` | For the contact form | Where messages go |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | Cloudflare Turnstile bot check on the contact form. Set both or neither |
+| `CONTACT_EMAIL` | For the contact form and licence emails | Where messages go. No email is sent at all without it, to customers too |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | Cloudflare Turnstile bot check on the contact, support and lost-key forms. Set both or neither |
+| `LICENCE_PRIVATE_KEY` | For licences | Signs the answers to the apps (see below) |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | To sell | A Stripe restricted key, and the webhook endpoint's signing secret. Without both, no app is on sale |
+| `KEY_LINK_SECRET` | To sell | Encrypts keys in one-time links. 32 bytes in base64: `openssl rand -base64 32`. Without it no app is on sale |
+| `STRIPE_PORTAL_LOGIN_URL` | No | Stripe Customer Portal login link, shown on the buy and support pages and in key emails |
 | `GITHUB_TOKEN` | No | GitHub API token (higher rate limits, private repo access) |
 | `NEXT_PUBLIC_SITE_TITLE` | No | Site heading (default: "App Directory") |
 | `NEXT_PUBLIC_SITE_DESCRIPTION` | No | Meta/OG description for SEO |
@@ -94,12 +98,47 @@ npx prisma db push   # Push schema changes to database
 - An app's pages are in `src/app/apps/<slug>` and are reached at its `path` (InziteAudio: `/audio`, `/audio/karaoke`, `/buy`, `/support`, `/download`). To move it to its own address later, add the domain to the same Railway service and set `host` in `src/lib/apps/index.ts`: everything then redirects there. The API stays at `apps.inzite.com/api`, which sold copies of the app call
 - Price, trial, licence length and number of computers: defaults in `src/lib/apps`, changed for each app at `/admin/apps`. Read them with `withTerms`
 - Releases: `scripts/release.sh` in the app's repo makes a `.dmg` and a `.update`; upload both at `/admin/releases` and publish. The key that signs updates never comes here
-- A licence is for **one app**. `src/lib/licensing`: `check` (what an app asks at `POST /api/licence/check`), `release`, and for a payment webhook `issue` (same `reference` twice makes one licence) and `renew`. Keys are stored only as hashes.
+- A licence is for **one app**. `src/lib/licensing`: `check` (what an app asks at `POST /api/licence/check`), `release`, `issue` (same `reference` twice makes one licence; the Stripe webhook uses the subscription ID) and `renew` (the admin's Add a year). A licence keeps only a hash of its key (for the one encrypted copy, see Key links).
 - Answers are signed (Ed25519) with `LICENCE_PRIVATE_KEY`. Make it once with `npm run licence-key`; the apps hold the public half. **Losing or changing it locks out every app already sold.** Keep a copy somewhere safe.
-- Admin: `/admin/licences`, `/admin/support` (from the form at `<path>/support`).
+- Admin: `/admin/licences`, `/admin/payments`, `/admin/support` (from the form at `<path>/support`).
 - Releases: upload the `.dmg` and `.update` files that the app's `scripts/release.sh` makes at `/admin/releases`, then publish. The download button and the app's own updates (`GET /api/apps/<slug>/update`) use the newest published one. Files are in the database. The key that signs updates must **never** be on the server.
 - `npm test` empties tables: it only runs with a `DATABASE_URL` whose database name ends with `_test`.
-- New tables need `npx prisma db push` on the production database; `start.sh` does not do it.
+- New tables reach the production database through `migrate.sh` on deployment (see Prisma Notes); `start.sh` does not push them.
+
+### Payments
+
+Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with Stripe Tax. No Stripe script runs here. Specs: `docs/superpowers/specs/2026-12-31-stripe-payments-design.md` and `…-key-links-design.md` (wins where they differ).
+
+- On sale means: a price, a licence length Stripe can bill (1 to 365 days; 365 is billed as a year), `KEY_LINK_SECRET` and both Stripe secrets. Otherwise the buy page says not on sale yet. `/admin/apps` refuses a priced app with any other length
+- `pricePence` is **before VAT**. The buy and landing pages show the total for the visitor's country (`?country=`, then the `country` cookie, then the browser's language, then GB), from Stripe Tax, cached 24 hours (a failure: 5 minutes)
+- Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`. The webhook does the rest
+- All Stripe access is in `src/lib/payments/stripe.ts`; tests use `tests/fake-stripe.ts`. A new price applies to new buyers only
+- Webhook `POST /api/stripe/webhook` (`src/lib/payments/webhook.ts`) is the only writer of payments. Events may repeat or arrive in any order. It answers 500, so Stripe retries, when the database or a Stripe call fails, not when an email does:
+  - `checkout.session.completed`, `invoice.paid`: make the licence once and email a key link; `invoice.paid` also records the `Payment` and moves the expiry to the paid period's end
+  - `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`: renewal state (`active`, `cancelling`, `past_due`, `ended`). No grace period
+  - `charge.refunded`: records it. A full refund also revokes the licence and cancels the subscription
+- Events for other products on the Stripe account (no known `metadata.app`) are ignored
+- Admin: `/admin/payments` has totals, a full refund, Send key again (makes a **new** key) and links to Stripe. `/admin/licences` has Turn off renewal and Cancel now (stops the licence, no refund). Revoke alone does **not** stop Stripe billing
+- Whether the key email went is on the licence (`keyEmailedAt`, `keyEmailError`)
+
+### Key links
+
+- **A licence key is never sent by email.** Emails carry a one-time link to `<app>/key/<token>`, where a button shows the key once (looking does nothing, as mail scanners open links). Notices name only its last 5 characters
+- Delivery links (purchase, Send key again, admin New key) work for 72 hours and hold the key encrypted with `KEY_LINK_SECRET` until it is shown or replaced (an expired, unopened one keeps it). Only the token's hash is stored
+- Losing or changing `KEY_LINK_SECRET` only breaks delivery links not yet opened: use New key to send another. Licences and keys already shown go on working
+- Without it: nothing is on sale, lost-key requests are refused, New key and Send key again keep the old key and answer 503, and a purchase that still arrives records the failed email
+- Lost key: the form at `<path>/support` → `POST /api/apps/<slug>/lost-key` (3 an hour per address and per visitor, the same answer for any address) emails a 1-hour link for each live licence. Its button makes the new key
+- Every new key ends the old one, earlier links and all activations. A Mac can go on with an old or revoked key offline for up to `OFFLINE_DAYS` (14)
+- The customer is told when a key is revoked, restored or reissued (`src/lib/licensing/notices.ts`, logged in `LicenceNotice`). A failed notice never blocks the action. Replies go to the `SMTP_USER` mailbox
+- A licence made by hand in the admin panel still shows its key to the admin once, with no email
+
+### Stripe dashboard (owner)
+
+- [ ] Webhook endpoint `https://apps.inzite.com/api/stripe/webhook`, API version `2026-12-16.endive` (`Stripe.API_VERSION` of the installed SDK; change both together), events: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`
+- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds; read on Invoices, Customers, Charges. The code also makes Tax calculations and reads invoice payments with their PaymentIntents, which may need more: try it in test mode
+- [ ] Customer Portal: cancel at period end, card update, invoices. Put its login link in `STRIPE_PORTAL_LOGIN_URL`
+- [ ] Switch on upcoming-renewal emails and Smart Retries
+- [ ] Stripe Tax: activate, set the head-office address, add the UK VAT registration (and EU OSS if Inzite has one), set the default product tax code (the code sets none), and add the VAT number to invoices
 
 ## Prisma Notes
 
