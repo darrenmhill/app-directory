@@ -146,7 +146,7 @@ test("a reissue that can't make its link changes nothing and sends nothing", asy
 
 test("the mailer sends plain text from Inzite", async () => {
   await mailer("a@example.com", { subject: "Hello", text: "There" });
-  assert.deepEqual(posted, [{ from: { name: "Inzite", address: "shop@example.com" }, to: "a@example.com", subject: "Hello", text: "There" }]);
+  assert.deepEqual(posted, [{ from: { name: "Inzite", address: "shop@example.com" }, to: "a@example.com", replyTo: process.env.CONTACT_EMAIL, subject: "Hello", text: "There" }]);
 });
 
 test("the delivery email says what the buyer needs", () => {

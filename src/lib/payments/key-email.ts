@@ -7,8 +7,9 @@ import { prisma } from "../prisma";
 export type Mailer = (to: string, mail: { subject: string; text: string }) => Promise<void>;
 export type SendKey = Mailer;
 
+/** The mailbox that sends may not be read, so replies are asked to go to the contact address. */
 export const mailer: Mailer = (to, { subject, text }) =>
-  sendEmail((address) => ({ from: { name: "Inzite", address: address.from }, to: address.to, subject, text }), to);
+  sendEmail((address) => ({ from: { name: "Inzite", address: address.from }, to: address.to, replyTo: process.env.CONTACT_EMAIL, subject, text }), to);
 
 export interface KeyMail { appName: string; link: string; maxDevices: number; renewsAt: Date | null; portalUrl: string | null; supportUrl: string }
 
