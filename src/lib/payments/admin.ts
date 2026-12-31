@@ -1,6 +1,6 @@
 // What the admin panel shows of payments, and what it can do with one or with a licence's
 // subscription. Payments are only read from the local copy: the webhook alone changes them.
-import { reissueAndSend, revoke } from "../licensing/notices";
+import { NO_LINKS, reissueAndSend, revoke } from "../licensing/notices";
 import { prisma } from "../prisma";
 import type { SendKey } from "./key-email";
 import { dashboardUrl, type StripeApi } from "./stripe";
@@ -73,6 +73,7 @@ export async function actOnPayment(id: string, action: "refund" | "send-key", ap
     if (!licence) return refuse(409, "This payment has no licence");
     if (licence.isRevoked) return refuse(409, "This licence is revoked.");
     const emailed = await reissueAndSend(licence.id, send);
+    if (emailed === null) return refuse(503, NO_LINKS);
     return Response.json({ ok: true, emailed });
   }
 

@@ -134,9 +134,8 @@ test("a reissue that can't make its link changes nothing and sends nothing", asy
     for (const [value, problem] of [[undefined, "KEY_LINK_SECRET is not set"], ["short", "KEY_LINK_SECRET must be 32 bytes in base64"]] as const) {
       if (value === undefined) delete process.env.KEY_LINK_SECRET;
       else process.env.KEY_LINK_SECRET = value;
-      assert.equal(await reissueAndSend(id, send), false, problem);
-      const now = await stored(id);
-      assert.deepEqual([now.keyHash, now.keyEnd, now.keyEmailError], [before.keyHash, before.keyEnd, problem]);
+      assert.equal(await reissueAndSend(id, send), null, problem);
+      assert.deepEqual(await stored(id), before, problem);
     }
   } finally {
     process.env.KEY_LINK_SECRET = secret;
@@ -188,6 +187,19 @@ test("New key on the licences page emails a link and doesn't answer with the key
   t.mock.method(console, "error", () => {});
   down = true;
   assert.deepEqual(await patch(id, "new-key"), [200, { ok: true, emailed: false, email: "a@example.com" }]);
+});
+
+test("New key without the link secret says so, and the old key still works", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { id } = await sell();
+  const before = await stored(id), secret = process.env.KEY_LINK_SECRET;
+  delete process.env.KEY_LINK_SECRET;
+  try {
+    assert.deepEqual(await patch(id, "new-key"), [503, { error: "Key links are not set up (KEY_LINK_SECRET). The old key still works." }]);
+  } finally {
+    process.env.KEY_LINK_SECRET = secret;
+  }
+  assert.deepEqual([await stored(id), posted, await notices()], [before, [], []]);
 });
 
 test("Cancel now tells the customer once", async () => {

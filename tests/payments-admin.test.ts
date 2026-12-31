@@ -182,6 +182,21 @@ test("send key again says when the email failed", async (t) => {
   assert.equal((await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } })).keyEmailError, "Mailbox full");
 });
 
+test("send key again without the link secret says so, and the old key still works", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const licenceId = await licence();
+  const payment = await pay({ licenceId });
+  const before = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
+  const secret = process.env.KEY_LINK_SECRET;
+  process.env.KEY_LINK_SECRET = "short";
+  try {
+    assert.deepEqual(await answer(await actOnPayment(payment.id, "send-key", null, unused)), [503, { error: "Key links are not set up (KEY_LINK_SECRET). The old key still works." }]);
+  } finally {
+    process.env.KEY_LINK_SECRET = secret;
+  }
+  assert.deepEqual(await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } }), before);
+});
+
 test("a revoked licence gets no new key", async () => {
   const licenceId = await licence();
   const payment = await pay({ licenceId });

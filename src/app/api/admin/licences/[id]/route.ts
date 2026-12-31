@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdmin } from "@/lib/auth";
 import { renew } from "@/lib/licensing";
-import { notify, reissueAndSend, revoke } from "@/lib/licensing/notices";
+import { NO_LINKS, notify, reissueAndSend, revoke } from "@/lib/licensing/notices";
 import { actOnSubscription } from "@/lib/payments/admin";
 import { mailer } from "@/lib/payments/key-email";
 import { stripeApi } from "@/lib/payments/stripe";
@@ -48,9 +48,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     case "stop-renewal":
     case "cancel-now":
       return actOnSubscription(id, c.action, stripeApi(), mailer);
-    case "new-key":
+    case "new-key": {
       if (licence.isRevoked) return NextResponse.json({ error: "This licence is revoked." }, { status: 409 });
-      return NextResponse.json({ ok: true, emailed: await reissueAndSend(id, mailer), email: licence.email });
+      const emailed = await reissueAndSend(id, mailer);
+      if (emailed === null) return NextResponse.json({ error: NO_LINKS }, { status: 503 });
+      return NextResponse.json({ ok: true, emailed, email: licence.email });
+    }
     case "remove-device":
       await prisma.activation.deleteMany({ where: { id: c.activation, licenceId: id } });
       break;

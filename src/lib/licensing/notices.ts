@@ -50,18 +50,20 @@ export async function revoke(licenceId: string, send: Mailer, data: { renewal?: 
   if (count) await notify(licenceId, "revoked", keyEnd, send);
 }
 
+export const NO_LINKS = "Key links are not set up (KEY_LINK_SECRET). The old key still works.";
+
 /**
- * Replaces the key and emails a link to the new one. Says whether that link's email went.
- * If no link can be made, the key stays as it is and nothing is sent.
+ * Replaces the key and emails a link to the new one. Says whether that link's email went,
+ * or null if no link can be made: then the key stays as it is and nothing is sent.
  */
-export async function reissueAndSend(licenceId: string, send: Mailer): Promise<boolean> {
+export async function reissueAndSend(licenceId: string, send: Mailer): Promise<boolean | null> {
   let made;
   try {
     made = await reissue(licenceId, new Date(), true);
   } catch (err) {
     if (!(err instanceof LinkSecretError)) throw err;
-    // Recorded as a failed delivery
-    return sendKeyLink(licenceId, () => Promise.reject(err), send);
+    console.error(`[Licence] No new key for ${licenceId}:`, err.message);
+    return null;
   }
   const { token, oldKeyEnd } = made;
   const emailed = await sendKeyLink(licenceId, async () => token!, send);
