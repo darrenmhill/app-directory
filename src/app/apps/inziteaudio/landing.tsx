@@ -4,6 +4,7 @@ import Link from "next/link";
 import { apps, appUrl, length } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { withTerms } from "@/lib/apps/terms";
+import { jsonForScript } from "@/lib/json-script";
 import { currentVersion } from "@/lib/releases";
 import { CountryPrice } from "./country-price";
 import { DownloadButton } from "./download-button";
@@ -121,7 +122,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
   };
   return (
     <main>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
 
       <section className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:pt-16">
         <h1 className="max-w-4xl text-balance text-5xl font-bold leading-[1.03] tracking-tight sm:text-7xl">{pitch.title}</h1>
