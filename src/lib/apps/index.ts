@@ -17,9 +17,6 @@ export interface AppInfo {
   price: string | null;
   /** The start of its licence keys. */
   keyPrefix: string;
-  /** The environment variable with the address of the file to download. */
-  downloadVariable: string;
-  downloadFile: string;
 }
 
 export const apps: Record<string, AppInfo> = {
@@ -35,8 +32,6 @@ export const apps: Record<string, AppInfo> = {
     maxDevices: 2,
     price: "£9.99",
     keyPrefix: "IA",
-    downloadVariable: "INZITEAUDIO_DOWNLOAD_URL",
-    downloadFile: "InziteAudio-1.0.dmg",
   },
 };
 

@@ -1,10 +1,11 @@
 import type { AppInfo } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
+import { newestRelease } from "@/lib/releases";
 
 /** Says so when there is nothing to download yet, rather than leading nowhere. */
 export async function DownloadButton({ app, small = false }: { app: AppInfo; small?: boolean }) {
   const size = small ? "px-4 py-2 text-sm" : "px-7 py-3.5 text-lg";
-  if (!process.env[app.downloadVariable]) {
+  if (!(await newestRelease(app.slug))) {
     return <span className={`inline-block rounded-full border border-white/25 font-semibold text-[#b9cdd1] ${size}`}>Download opens soon</span>;
   }
   return (

@@ -93,3 +93,23 @@ model Message {
 
   @@index([status, createdAt])
 }
+
+// A version of an app, for the download button and for updates.
+model Release {
+  id          String   @id @default(cuid())
+  app         String
+  version     String
+  build       Int
+  notes       String   @default("")
+  size        Int
+  // The disk image, for people, and the archive, for the app's own updates.
+  disk        Bytes
+  archive     Bytes
+  // What the app checks: signed on the Mac that made it, with a key that is never here.
+  manifest    String
+  isPublished Boolean  @default(false)
+  downloads   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@unique([app, build])
+}

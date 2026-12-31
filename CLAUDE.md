@@ -66,7 +66,7 @@ npx prisma db push   # Push schema changes to database
 - A licence is for **one app**. `src/lib/licensing`: `check` (what an app asks at `POST /api/licence/check`), `release`, and for a payment webhook `issue` (same `reference` twice makes one licence) and `renew`. Keys are stored only as hashes.
 - Answers are signed (Ed25519) with `LICENCE_PRIVATE_KEY`. Make it once with `npm run licence-key`; the apps hold the public half. **Losing or changing it locks out every app already sold.** Keep a copy somewhere safe.
 - Admin: `/admin/licences`, `/admin/messages` (from the form at `/apps/<slug>/support`).
-- `INZITEAUDIO_DOWNLOAD_URL`: where `/apps/inziteaudio/download` leads. Empty: the page says it opens soon.
+- Releases: upload the `.dmg` and `.update` files that the app's `scripts/release.sh` makes at `/admin/releases`, then publish. The download button and the app's own updates (`GET /api/apps/<slug>/update`) use the newest published one. Files are in the database. The key that signs updates must **never** be on the server.
 - `npm test` empties tables: it only runs with a `DATABASE_URL` whose database name ends with `_test`.
 - New tables need `npx prisma db push` on the production database; `start.sh` does not do it.
 
