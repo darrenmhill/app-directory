@@ -9,6 +9,7 @@ import { POST as postSubscription } from "../src/app/api/admin/subscriptions/[id
 import { findApp } from "../src/lib/apps";
 import { listPayments } from "../src/lib/payments/admin";
 import { actOnPlanSubscription, checkPlan, createPlan, listSubscriptions, savePlan, savePlanSettings } from "../src/lib/plans/admin";
+import { lockOrganisation } from "../src/lib/plans/state";
 import { prisma } from "../src/lib/prisma";
 import { createSessionToken } from "../src/lib/session-token";
 import { fakeStripe } from "./fake-stripe";
@@ -343,4 +344,59 @@ test("when a state can't be made, the plan is not saved", async () => {
   await subscription({ pendingTier: "gone", pendingFrom: new Date("2027-02-01T00:00:00Z") });
   assert.equal((await savePlan(app, p.id, { ...good, includedUsers: 4 }, fakeStripe())).status, 500);
   assert.deepEqual([(await stored(p.id)).includedUsers, await prisma.planNotice.count()], [3, 0]);
+});
+
+test("a seat change being stored while the plan is saved is waited for, and counted", async () => {
+  const p = await plan({ maxUsers: 10 });
+  const sub = await subscription();
+  let locked!: () => void, release!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  // As the webhook does: under the organisation's lock
+  const storing = prisma.$transaction(async (tx) => {
+    await lockOrganisation(tx, "pecc", "org_1");
+    await tx.planSubscription.update({ where: { id: sub.id }, data: { extraSeats: 6 } });
+    locked();
+    await gate;
+  });
+  await isLocked;
+  const saving = savePlan(app, p.id, { ...good, maxUsers: 8 }, fakeStripe());
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  release();
+  await storing;
+  assert.equal((await saving).status, 409);
+  assert.deepEqual([(await stored(p.id)).maxUsers, await prisma.planNotice.count()], [10, 0]);
+});
+
+test("with a subscription already above the most, only a save that makes it worse is refused", async () => {
+  const p = await plan();
+  // 3 included and 5 extra, above the most of 5
+  await subscription({ extraSeats: 5 });
+  const save = async (change: { includedUsers?: number; maxUsers?: number | null }) => (await savePlan(app, p.id, { ...good, ...change }, fakeStripe())).status;
+  assert.equal(await save({ maxUsers: 4 }), 409);
+  assert.equal(await save({ includedUsers: 4 }), 409);
+  assert.equal(await save({ maxUsers: 6 }), 200);
+  assert.equal(await save({ maxUsers: 6, includedUsers: 2 }), 200);
+  // Lower, but the included users go down by more
+  assert.equal(await save({ maxUsers: 5, includedUsers: 1 }), 200);
+  assert.equal(await save({ maxUsers: null, includedUsers: 1 }), 200);
+});
+
+test("a plan that isn't saved after its product was renamed gets its old name back in Stripe", async () => {
+  const logged = mock.method(console, "error", () => {});
+  const p = await plan({ stripeProductId: "prod_team" });
+  await subscription({ pendingTier: "gone", pendingFrom: new Date("2027-02-01T00:00:00Z") });
+  const names: string[] = [];
+  const api = fakeStripe({ renameProduct: async (_id, name) => void names.push(name) });
+  assert.equal((await savePlan(app, p.id, { ...good, name: "Crew", includedUsers: 4 }, api)).status, 500);
+  assert.deepEqual(names, ["PE-CC Crew", "PE-CC Team"]);
+  assert.deepEqual([(await stored(p.id)).name, (await stored(p.id)).includedUsers], ["Team", 3]);
+
+  // The old name can't be put back either: the answer is the same, and the log says so
+  logged.mock.resetCalls();
+  let calls = 0;
+  const failing = fakeStripe({ renameProduct: async () => { if (++calls > 1) throw new Error("gone away"); } });
+  assert.equal((await savePlan(app, p.id, { ...good, name: "Crew", includedUsers: 4 }, failing)).status, 500);
+  assert.equal(calls, 2);
+  assert.ok(logged.mock.calls.some((c) => c.arguments.join(" ").includes("gone away")));
 });

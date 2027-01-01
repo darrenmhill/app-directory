@@ -1,6 +1,6 @@
 // What the admin panel does with plans and their subscriptions. A PlanSubscription is never
 // written here: the admin's cancellations only ask Stripe, and the webhook stores what it says.
-import type { Plan, Prisma } from "@/generated/prisma/client";
+import type { PlanSubscription, Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import type { AppInfo } from "../apps";
 import { dashboardUrl, type StripeApi } from "../payments/stripe";
@@ -78,46 +78,42 @@ const liveOnTier = (app: string, tier: string, db: Prisma.TransactionClient = pr
     orderBy: [{ account: "asc" }, { id: "asc" }],
   });
 
-/** How many would have more users than the plan allows, now or once a waiting change is made. */
-async function aboveMost(app: string, tier: string, { includedUsers, maxUsers }: Pick<PlanInput, "includedUsers" | "maxUsers">) {
-  if (maxUsers === null) return 0;
-  const above = (seats: number) => includedUsers + seats > maxUsers;
-  return (await liveOnTier(app, tier)).filter(
-    (s) => (s.tier === tier && above(s.extraSeats)) || ((s.pendingTier ?? s.tier) === tier && above(s.pendingExtraSeats ?? s.extraSeats)),
-  ).length;
+type Users = Pick<PlanInput, "includedUsers" | "maxUsers">;
+
+/** The live subscriptions on the tier, as stored once each one's organisation is locked until the transaction ends. */
+async function lockedOnTier(tx: Prisma.TransactionClient, app: string, tier: string) {
+  for (const { account } of await liveOnTier(app, tier, tx)) await lockOrganisation(tx, app, account);
+  // Read again: an event may have been stored while a lock was waited for
+  return liveOnTier(app, tier, tx);
+}
+
+/** Whether the change takes this subscription further above the most users, now or once its waiting change is made. */
+function isWorse(s: PlanSubscription, tier: string, before: Users, after: Users) {
+  const over = ({ includedUsers, maxUsers }: Users, extra: number) => (maxUsers === null ? 0 : Math.max(0, includedUsers + extra - maxUsers));
+  const worse = (extra: number) => over(after, extra) > over(before, extra);
+  return (s.tier === tier && worse(s.extraSeats)) || ((s.pendingTier ?? s.tier) === tier && worse(s.pendingExtraSeats ?? s.extraSeats));
+}
+
+/** Thrown inside the save's transaction, to undo it and answer this. */
+class Refusal extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
 }
 
 /**
- * Saves the plan and, in the same transaction, queues a notice for each live subscription it
- * touches: a change of its users counts for them at once. The notice has the subscription's
- * current version (the app applies that again): only the webhook writes the subscription.
- */
-async function storeUsers(plan: Plan, data: PlanInput) {
-  await prisma.$transaction(
-    async (tx) => {
-      await tx.plan.update({ where: { id: plan.id }, data });
-      for (const { app, account, id } of await liveOnTier(plan.app, plan.tier, tx)) {
-        // Waits for an event being stored, and holds off the next until the new users are saved
-        await lockOrganisation(tx, app, account);
-        const sub = await tx.planSubscription.findUniqueOrThrow({ where: { id } });
-        if (sub.status === "ended") continue;
-        // Dated after the lock, so that it is newer than any notice of this version
-        const now = new Date();
-        await tx.planNotice.create({ data: { app, account, version: sub.version, body: await stateBody(tx, sub), createdAt: now, nextAttemptAt: now } });
-      }
-    },
-    // A lock can be held while Stripe is asked, for up to 40 s
-    { timeout: 60_000 },
-  );
-}
-
-/**
- * The tier stays as it was made: subscriptions, and the app, know the plan by it. A new name
- * goes to the plan's Stripe product first, if it has one, so that a failure there leaves the
- * plan as it was. `api` is null when Stripe is not set up; only such a renaming needs it.
+ * The tier stays as it was made: subscriptions, and the app, know the plan by it.
  *
- * Other included or most users are refused when a live subscription would be left above the
- * most, and are told to the app (see `storeUsers`).
+ * Other included or most users count at once for the live subscriptions on the plan. Under their
+ * organisations' locks, so that nothing is stored for them meanwhile: the change is refused if it
+ * takes any of them further above the most (one already above doesn't stop a change that leaves
+ * it no worse), and otherwise a notice for each is queued with the plan. The notice has the
+ * subscription's current version (the app applies that again): only the webhook writes the
+ * subscription.
+ *
+ * A new name goes to the plan's Stripe product first, if it has one, so that a failure there
+ * leaves the plan as it was. If the plan then can't be saved, the product gets its old name back.
+ * `api` is null when Stripe is not set up; only such a renaming needs it.
  */
 export async function savePlan(app: AppInfo, id: string, input: unknown, api: StripeApi | null): Promise<Response> {
   const stored = await prisma.plan.findFirst({ where: { id, app: app.slug } });
@@ -125,32 +121,50 @@ export async function savePlan(app: AppInfo, id: string, input: unknown, api: St
   const checked = checkPlan({ ...(input as object), tier: stored.tier });
   if ("error" in checked) return refuse(400, checked.error);
 
-  const { name, includedUsers, maxUsers } = checked.plan;
-  const usersChange = includedUsers !== stored.includedUsers || maxUsers !== stored.maxUsers;
-  if (usersChange) {
-    const count = await aboveMost(app.slug, stored.tier, checked.plan);
-    if (count) {
-      const who = count === 1 ? "1 subscription has" : `${count} subscriptions have`;
-      return refuse(409, `${who} more users than that would allow, so nothing was saved.`);
-    }
-  }
-  if (name !== stored.name && stored.stripeProductId) {
-    if (!api) return refuse(503, "Payments are not set up, so the plan can’t be renamed in Stripe.");
-    try {
-      await api.renameProduct(stored.stripeProductId, planProductName(app.slug, name));
-    } catch (err) {
-      console.error(`[Stripe] Renaming the product of plan ${app.slug}/${stored.tier} failed:`, reason(err));
-      return refuse(502, `Stripe did not rename the product, so nothing was saved: ${reason(err)}`);
-    }
-  }
-  if (!usersChange) {
-    await prisma.plan.update({ where: { id }, data: checked.plan });
-    return done();
-  }
+  const data = checked.plan;
+  const usersChange = data.includedUsers !== stored.includedUsers || data.maxUsers !== stored.maxUsers;
+  const productId = data.name !== stored.name ? stored.stripeProductId : null;
+  if (productId && !api) return refuse(503, "Payments are not set up, so the plan can’t be renamed in Stripe.");
+
+  let renamed = false;
   try {
-    await storeUsers(stored, checked.plan);
+    await prisma.$transaction(
+      async (tx) => {
+        const subs = usersChange ? await lockedOnTier(tx, app.slug, stored.tier) : [];
+        const count = subs.filter((s) => isWorse(s, stored.tier, stored, data)).length;
+        if (count) {
+          const who = count === 1 ? "1 subscription has" : `${count} subscriptions have`;
+          throw new Refusal(409, `${who} more users than that would allow, so nothing was saved.`);
+        }
+        if (productId) {
+          try {
+            await api!.renameProduct(productId, planProductName(app.slug, data.name));
+          } catch (err) {
+            console.error(`[Stripe] Renaming the product of plan ${app.slug}/${stored.tier} failed:`, reason(err));
+            throw new Refusal(502, `Stripe did not rename the product, so nothing was saved: ${reason(err)}`);
+          }
+          renamed = true;
+        }
+        await tx.plan.update({ where: { id }, data });
+        for (const sub of subs) {
+          // Dated after the lock, so that it is newer than any notice of this version
+          const now = new Date();
+          await tx.planNotice.create({ data: { app: sub.app, account: sub.account, version: sub.version, body: await stateBody(tx, sub), createdAt: now, nextAttemptAt: now } });
+        }
+      },
+      // A lock can be held while Stripe is asked, for up to 40 s
+      { timeout: 60_000 },
+    );
   } catch (err) {
-    console.error(`[Plans] Saving the users of plan ${app.slug}/${stored.tier} failed:`, reason(err));
+    if (err instanceof Refusal) return refuse(err.status, err.message);
+    console.error(`[Plans] Saving plan ${app.slug}/${stored.tier} failed:`, reason(err));
+    if (renamed) {
+      try {
+        await api!.renameProduct(productId!, planProductName(app.slug, stored.name));
+      } catch (again) {
+        console.error(`[Stripe] Product ${productId} keeps the new name although plan ${app.slug}/${stored.tier} was not saved; rename it back to "${planProductName(app.slug, stored.name)}":`, reason(again));
+      }
+    }
     return refuse(500, `The plan was not saved: ${reason(err)}`);
   }
   return done();
