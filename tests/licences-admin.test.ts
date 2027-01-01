@@ -105,7 +105,7 @@ test("a revoked licence gets no new key", async () => {
   const id = await manual();
   const before = await prisma.licence.update({ where: { id }, data: { isRevoked: true } });
   signIn();
-  assert.deepEqual(await answer(await patch(id, { action: "new-key" })), [409, { error: "This licence is revoked." }]);
+  assert.deepEqual(await answer(await patch(id, { action: "new-key" })), [409, { error: "This licence is revoked. Restore it first, then make a new key." }]);
   assert.deepEqual(await stored(id), before);
   assert.deepEqual([await prisma.keyLink.count(), await prisma.licenceNotice.count()], [0, 0]);
 });

@@ -146,8 +146,37 @@ model Payment {
   // paid, partly_refunded or refunded
   status                String   @default("paid")
   createdAt             DateTime @default(now())
+  // Whose code the buyer used, and that partner's share before any refund. First payments only.
+  partnerId             String?
+  partner               Partner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  partnerSharePence     Int?
+  // What the partner has had of it. Null until it is first settled.
+  partnerPaidPence      Int?
 
   @@index([app, createdAt])
+  @@index([partnerId, createdAt])
+}
+
+// Someone who sends buyers, such as a podcast. Never deleted, only switched off, as payments name them.
+model Partner {
+  id              String    @id @default(cuid())
+  name            String
+  code            String    @unique
+  // The one app it works for
+  app             String    @default("inziteaudio")
+  // Off the buyer's first payment
+  discountPercent Int
+  // Of that payment before VAT
+  sharePercent    Int
+  isActive        Boolean   @default(true)
+  // The secret in the address of the partner's own page
+  pageToken       String    @unique
+  // Their account in Stripe, which holds their bank details. We never see those.
+  stripePayeeId   String?
+  // Stripe has all it needs to pay them
+  isPayeeReady    Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  payments        Payment[]
 }
 
 // A computer a licence is in use on.
@@ -300,4 +329,15 @@ model PlanNotice {
   createdAt     DateTime  @default(now())
 
   @@index([sentAt, nextAttemptAt])
+}
+
+// Each version of an app a computer has had, as it says when it checks its trial or licence.
+model VersionSeen {
+  id      String   @id @default(cuid())
+  app     String
+  device  String
+  version String
+  at      DateTime @default(now())
+
+  @@index([app, device, at])
 }

@@ -98,7 +98,7 @@ npx prisma db push   # Push schema changes to database
 
 ## Apps, licences and support
 
-- `src/lib/apps/index.ts` lists the apps that are sold here. A new licence app: an entry there with `kind: "licence"`, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`. Web apps sold as plans are `kind: "plan"` (see Plans), so use `licenceApps()` / `findLicenceApp` wherever pages, downloads or keys are assumed
+- `src/lib/apps/index.ts` lists the apps that are sold here. A new licence app: an entry there with `kind: "licence"`, a page in `src/app/apps/<slug>`, an `icon.svg` and a 1000 x 560 `screenshot.jpg` in `public/apps/<slug>`. Web apps sold as plans are `kind: "plan"` (see Plans), so use `licenceApps()` / `findLicenceApp` wherever pages, downloads or keys are assumed
 - An app's pages are in `src/app/apps/<slug>` and are reached at its `path` (InziteAudio: `/audio`, `/audio/karaoke`, `/buy`, `/support`, `/download`). To move it to its own address later, add the domain to the same Railway service and set `host` in `src/lib/apps/index.ts`: everything then redirects there. The API stays at `apps.inzite.com/api`, which sold copies of the app call
 - Price, trial, licence length and number of computers: defaults in `src/lib/apps`, changed for each app at `/admin/apps`. Read them with `withTerms`
 - Releases: `scripts/release.sh` in the app's repo makes a `.dmg` and a `.update`; upload both at `/admin/releases` and publish. The key that signs updates never comes here
@@ -106,6 +106,8 @@ npx prisma db push   # Push schema changes to database
 - Answers are signed (Ed25519) with `LICENCE_PRIVATE_KEY`. Make it once with `npm run licence-key`; the apps hold the public half. **Losing or changing it locks out every app already sold.** Keep a copy somewhere safe.
 - Admin: `/admin/licences`, `/admin/payments`, `/admin/support` (from the form at `<path>/support`).
 - Releases: upload the `.dmg` and `.update` files that the app's `scripts/release.sh` makes at `/admin/releases`, then publish. The download button and the app's own updates (`GET /api/apps/<slug>/update`) use the newest published one. Files are in the database. The key that signs updates must **never** be on the server.
+- Updates are only for computers with a running trial or licence: the app shows its last pass (`Authorization: Bearer`), and `mayUpdate` looks the computer up. Copies up to `lastOpenBuild` show none, so they are given that build at most. Never raise it. The download button stays open to all, since the app itself stops without a licence
+- `/admin/users`: every computer, its version and its updates (`VersionSeen`), noted when the app checks its trial or licence
 - Versions must be like `1.2.3` and higher than every version already uploaded for the app, published or not (`addRelease`; `release.sh` checks the same against the newest published one before building). The build must also rise: `addRelease` refuses one lower than, or the same as, one already uploaded, and `release.sh` (which counts commits) refuses a shallow clone. Major only for a major release, minor for new features, patch for bug fixes. No exception for re-signing a version
 - Release notes: each update carries signed notes from the app's `Resources/WhatsNew.txt` (normally `Improvements and fixes.`). For a major release, write notes in the release's box at `/admin/releases` (at most 1,000 characters, plain text, `customNotes`). They are not signed: `GET /api/apps/<slug>/update` returns them with the release's `build`, and the app shows them only for that same signed build. Never describe security fixes; write only "Security improvements."
 - `npm test` empties tables: it only runs with a `DATABASE_URL` whose database name ends with `_test`.
@@ -117,7 +119,9 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 
 - On sale means: a price, a licence length Stripe can bill (1 to 365 days; 365 is billed as a year), `KEY_LINK_SECRET` and both Stripe secrets. Otherwise the buy page says not on sale yet. `/admin/apps` refuses a priced app with any other length
 - `pricePence` is **before VAT**. The buy and landing pages show the total for the visitor's country (`?country=`, then the `country` cookie, then the browser's language, then GB), from Stripe Tax, cached 24 hours (a failure: 5 minutes)
-- Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`. The webhook does the rest
+- Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`, which shows the key once in the browser that bought it. The webhook does the rest
+- That needs no email (`src/lib/payments/bought.ts`): the browser keeps a secret in the `__Host-bought` cookie, Stripe gets its hash as `metadata.claim`, and the webhook makes a second delivery link with that hash. The page looks again for a minute while Stripe's event is on its way
+- Checkout always turns Stripe's Managed Payments off: Inzite Ltd is the seller, with its own VAT number, terms and refunds
 - All Stripe access is in `src/lib/payments/stripe.ts`; tests use `tests/fake-stripe.ts`. A new price applies to new buyers only
 - Webhook `POST /api/stripe/webhook` (`src/lib/payments/webhook.ts`) is the only writer of payments. Events may repeat or arrive in any order. It answers 500, so Stripe retries, when the database or a Stripe call fails, not when an email does:
   - `checkout.session.completed`, `invoice.paid`: make the licence once and email a key link; `invoice.paid` also records the `Payment` and moves the expiry on. A Stripe licence expires `RENEWAL_MARGIN_DAYS` (2) after the paid period's end, because Stripe charges a renewal about an hour after its period starts; `renewsAt` is the exact end
@@ -129,10 +133,19 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 - Admin: `/admin/payments` has totals, a full refund, Send key again (makes a **new** key) and links to Stripe. `/admin/licences` has Turn off renewal and Cancel now (stops the licence, no refund). Revoke alone does **not** stop Stripe billing
 - Whether the key email went is on the licence (`keyEmailedAt`, `keyEmailError`)
 
+### Partner codes
+
+- Spec: `docs/superpowers/specs/2027-01-01-partner-codes-design.md`. `/admin/partners` makes codes; `src/lib/payments/partners.ts` works out what is owed; `/partner/<token>` is the partner's own page
+- Partners earn on a buyer's **first payment only**. The share is fixed at checkout, in pence before VAT, as `metadata.partnerShare`, and owed after 30 days
+- Discounts are Stripe coupons `first-payment-<percent>` (duration `once`), made by hand in Stripe for each of `DISCOUNTS` in `partner-terms.ts`. Checkout fails for a percentage without its coupon
+- Nothing here sends money: Mark as paid only notes a payout made in Stripe's dashboard
+- Partners give Stripe their bank details from their own page (`payout-setup.ts`). The Stripe key needs write access to recipient accounts and account links. Once Stripe can pay a partner, only the admin can let them change that
+
 ### Key links
 
 - **A licence key is never sent by email.** Emails carry a one-time link to `<app>/key/<token>`, where a button shows the key once (looking does nothing, as mail scanners open links). Notices name only its last 5 characters
-- Delivery links (purchase, Send key again, admin New key) work for 72 hours and hold the key encrypted with `KEY_LINK_SECRET` until it is shown or replaced (an expired, unopened one keeps it). Only the token's hash is stored
+- Delivery links (purchase, thank-you page, Send key again, admin New key) work for 72 hours and hold the key encrypted with `KEY_LINK_SECRET` until it is shown or replaced (an expired, unopened one keeps it). Only the token's hash is stored
+- Admin New key and Send key again also show the admin the link, to pass on when an email doesn't arrive
 - Losing or changing `KEY_LINK_SECRET` only breaks delivery links not yet opened: use New key to send another. Licences and keys already shown go on working
 - Without it: nothing is on sale, lost-key requests are refused, New key and Send key again keep the old key and answer 503, and a purchase that still arrives records the failed email
 - Lost key: the form at `<path>/support` → `POST /api/apps/<slug>/lost-key` (3 an hour per address and per visitor, the same answer for any address) emails a 1-hour link for each live licence. Its button makes the new key

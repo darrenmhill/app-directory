@@ -153,7 +153,7 @@ const lacks = (text: string, words: string[]) => words.forEach((w) => assert.ok(
 const links = (html: string, href: string) => assert.ok(html.includes(`href="${href}"`), href);
 /** Words that now belong to the general pages only. */
 const GENERAL_TERMS = ["09266996", "limits our responsibility for death or injury", "losses neither of us could have expected", "law of England and Wales"];
-const GENERAL_PRIVACY = ["09266996", "Railway for hosting", "record technical details", "Cloudflare Turnstile", "Your card details go to Stripe and never reach this site.", "Information Commissioner", "We never sell your information", "Messages for as long as"];
+const GENERAL_PRIVACY = ["09266996", "Railway for hosting", "record technical details", "The form uses Cloudflare Turnstile", "Your card details go to Stripe and never reach this site.", "Information Commissioner", "We never sell your information", "Messages for as long as"];
 
 test("the general terms say who we are, how to reach us, the limits, the law and that app terms win", async () => {
   const { html, text } = await page(GeneralTermsPage);

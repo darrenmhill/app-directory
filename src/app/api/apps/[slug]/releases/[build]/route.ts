@@ -1,8 +1,12 @@
 import { NextRequest } from "next/server";
+import { findLicenceApp } from "@/lib/apps";
+import { mayUpdate } from "@/lib/licensing/updates";
 import { releaseFile } from "@/lib/releases";
 
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; build: string }> }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string; build: string }> }) {
   const { slug, build } = await params;
   if (!/^\d{1,9}$/.test(build)) return new Response("There is no such download.", { status: 404 });
+  const app = findLicenceApp(slug);
+  if (app && Number(build) > app.lastOpenBuild && !(await mayUpdate(slug, request.headers.get("authorization")))) return new Response("Updates come with a running trial or licence.", { status: 403 });
   return releaseFile(slug, Number(build));
 }

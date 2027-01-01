@@ -9,7 +9,7 @@ export const DELIVER_HOURS = 72, LOST_HOURS = 1;
 type Purpose = "deliver" | "lost";
 
 const IV = 12, TAG = 16;
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** No link can carry a key until KEY_LINK_SECRET is put right. */
 export class LinkSecretError extends Error {}
@@ -47,8 +47,14 @@ export function openKey(sealed: string, linkId: string): string {
 }
 
 /** Makes a link and returns its token, which is only known here: put it in the email now. */
-export async function makeLink(licenceId: string, purpose: Purpose, key?: string, now = new Date(), db: Prisma.TransactionClient = prisma): Promise<string> {
-  const id = randomUUID(), token = randomBytes(32).toString("base64url");
+export async function makeLink(licenceId: string, purpose: Purpose, key?: string, now = new Date(), db: Prisma.TransactionClient = prisma, token = randomBytes(32).toString("base64url")): Promise<string> {
+  await storeLink(licenceId, purpose, hashToken(token), key, now, db);
+  return token;
+}
+
+/** Lets a token that is known here only by its hash show the key. */
+export async function storeLink(licenceId: string, purpose: Purpose, tokenHash: string, key?: string, now = new Date(), db: Prisma.TransactionClient = prisma): Promise<void> {
+  const id = randomUUID();
   let keyCipher: string | null = null;
   if (purpose === "deliver") {
     if (!key) throw new Error("A delivery link needs the key");
@@ -56,9 +62,8 @@ export async function makeLink(licenceId: string, purpose: Purpose, key?: string
   }
   const hours = purpose === "deliver" ? DELIVER_HOURS : LOST_HOURS;
   await db.keyLink.create({
-    data: { id, licenceId, purpose, keyCipher, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + hours * 3600_000) },
+    data: { id, licenceId, purpose, keyCipher, tokenHash, expiresAt: new Date(now.getTime() + hours * 3600_000) },
   });
-  return token;
 }
 
 export type LinkView = { state: "ready"; purpose: Purpose; appName: string; keyEnd: string } | { state: "gone" };
@@ -69,6 +74,12 @@ export async function viewLink(token: string, now = new Date()): Promise<LinkVie
   if (!link || link.usedAt || link.expiresAt <= now || link.licence.isRevoked) return { state: "gone" };
   const { app, keyEnd } = link.licence;
   return { state: "ready", purpose: link.purpose as Purpose, appName: findApp(app)?.name ?? app, keyEnd };
+}
+
+/** The same for the browser that bought: "waiting" until Stripe has told of the payment. */
+export async function viewPurchase(token: string, now = new Date()): Promise<LinkView | { state: "waiting" }> {
+  const isKnown = await prisma.keyLink.count({ where: { tokenHash: hashToken(token) } });
+  return isKnown ? viewLink(token, now) : { state: "waiting" };
 }
 
 /** Holds the licence until the transaction ends, so that nothing else changes it meanwhile. */

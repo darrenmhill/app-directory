@@ -7,7 +7,7 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
   let products = 0;
   const fake: StripeApi = {
     event: (raw) => JSON.parse(raw),
-    subscription: async (id) => ({ id, customerId: "cus_1", app: "inziteaudio", email: "a@example.com", renewal: "active", periodEnd }),
+    subscription: async (id) => ({ id, customerId: "cus_1", app: "inziteaudio", claim: null, partner: null, email: "a@example.com", renewal: "active", periodEnd }),
     invoice: async (invoice) => ({
       id: invoice.id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "a@example.com",
       amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd, refundedPence: 0,
@@ -29,6 +29,9 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     portal: async () => "https://billing.stripe.com/p/session/test_1",
     createProduct: async () => `prod_${++products}`,
     renameProduct: async () => {},
+    newPayee: async () => "acct_payee",
+    payeeForm: async () => "https://connect.stripe.com/setup/1",
+    isPayeeReady: async () => false,
     ...overrides,
   };
   const calls: string[] = [];

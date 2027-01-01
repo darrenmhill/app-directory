@@ -5,6 +5,8 @@ import type Stripe from "stripe";
 
 import { apps, appUrl } from "../src/lib/apps";
 import { setTerms } from "../src/lib/apps/terms";
+import { hashToken, makeLink } from "../src/lib/licensing/key-link";
+import { issue } from "../src/lib/licensing";
 import { checkoutParams, isSellable, startCheckout } from "../src/lib/payments/checkout";
 import { prisma } from "../src/lib/prisma";
 import { SlidingLimit } from "../src/lib/sliding-limit";
@@ -21,6 +23,8 @@ const secret = randomBytes(32).toString("base64");
 beforeEach(async () => {
   process.env.KEY_LINK_SECRET = secret;
   await prisma.appTerms.deleteMany();
+  await prisma.licence.deleteMany();
+  await prisma.partner.deleteMany();
 });
 after(async () => {
   await prisma.appTerms.deleteMany();
@@ -39,13 +43,15 @@ const went = (response: Response) => [response.status, response.headers.get("loc
 const problem = (name: string) => [303, `${appUrl(app)}/buy?problem=${name}`];
 
 test("Checkout is asked for a subscription at the price before VAT, with tax added", () => {
-  const at = new Date("2027-01-01T10:00:00Z"), params = checkoutParams({ ...app, pricePence: 999 }, at);
-  const metadata = { app: "inziteaudio", kind: "licence", consentAt: at.toISOString() };
+  const at = new Date("2027-01-01T10:00:00Z"), params = checkoutParams({ ...app, pricePence: 999 }, at, "abc");
+  const metadata = { app: "inziteaudio", kind: "licence", consentAt: at.toISOString(), claim: "abc" };
   assert.equal(params.mode, "subscription");
   assert.deepEqual(params.line_items, [
     { quantity: 1, price_data: { currency: "gbp", unit_amount: 999, tax_behavior: "exclusive", recurring: { interval: "year", interval_count: 1 }, product_data: { name: "InziteAudio licence" } } },
   ]);
   assert.equal(params.automatic_tax?.enabled, true);
+  // Inzite is the seller, whatever the Stripe account does by default.
+  assert.equal(params.managed_payments?.enabled, false);
   assert.equal(params.billing_address_collection, "required");
   assert.deepEqual(params.metadata, metadata);
   assert.deepEqual(params.subscription_data?.metadata, metadata);
@@ -61,6 +67,57 @@ test("a buyer who agrees is sent to Checkout, at the terms as they are now", asy
   const price = asked!.line_items![0].price_data!;
   assert.deepEqual([price.unit_amount, price.recurring], [1450, { interval: "day", interval_count: 30 }]);
   assert.ok(Date.now() - Date.parse(String(asked!.metadata!.consentAt)) < 60_000);
+});
+
+test("the buyer's browser keeps a secret, and Stripe gets only its hash", async () => {
+  await setTerms(app.slug, terms);
+  const asked: Stripe.Checkout.SessionCreateParams[] = [];
+  const api = fakeStripe({ checkout: async (params) => (asked.push(params), "https://checkout.stripe.com/c/pay/cs_test_1") });
+  const buy = async (cookie?: string) => {
+    const set = (await startCheckout(post(undefined, cookie ? { cookie } : {}), app.slug, api, limit())).headers.get("set-cookie")!;
+    const [, token] = set.match(/^__Host-bought=([A-Za-z0-9_-]{43}); Max-Age=259200; Path=\/; HttpOnly; Secure; SameSite=Lax$/)!;
+    assert.equal(asked.at(-1)!.subscription_data!.metadata!.claim, hashToken(token));
+    assert.ok(!JSON.stringify(asked.at(-1)).includes(token));
+    return token;
+  };
+  const first = await buy();
+  // Two tabs, either of which may be the one that pays.
+  assert.equal(await buy(`country=GB; __Host-bought=${first}`), first);
+  // Once it has bought something, the next purchase gets its own.
+  const { id, key } = await issue({ app: app.slug, email: "a@example.com" });
+  await makeLink(id, "deliver", key!, new Date(), prisma, first);
+  assert.notEqual(await buy(`__Host-bought=${first}`), first);
+  assert.notEqual(await buy("__Host-bought=short"), "short");
+});
+
+test("a partner's code takes its discount off the first payment and sends the share along", async () => {
+  await setTerms(app.slug, { ...terms, pricePence: 1499 });
+  const data = { name: "Pod", sharePercent: 20 };
+  const { id } = await prisma.partner.create({ data: { ...data, code: "PODCAST10", discountPercent: 10, pageToken: "a" } });
+  await prisma.partner.create({ data: { ...data, code: "THANKS", discountPercent: 0, pageToken: "b" } });
+  await prisma.partner.create({ data: { ...data, code: "OLD", discountPercent: 10, pageToken: "c", isActive: false } });
+  await prisma.partner.create({ data: { ...data, app: "another", code: "ELSEWHERE", discountPercent: 10, pageToken: "d" } });
+  const asked: Stripe.Checkout.SessionCreateParams[] = [];
+  const api = fakeStripe({ checkout: async (params) => (asked.push(params), "https://checkout.stripe.com/c/pay/cs_test_1") });
+  const buy = (code: string, consent = "yes") => startCheckout(post(new URLSearchParams({ consent, code }).toString()), app.slug, api, limit());
+
+  assert.equal((await buy(" podcast10 ")).status, 303);
+  // The full price, so that renewals are at it. 1499 less 10% is 1349, and a fifth of that is 270.
+  assert.equal(asked[0].line_items![0].price_data!.unit_amount, 1499);
+  assert.deepEqual(asked[0].discounts, [{ coupon: "first-payment-10" }]);
+  const { partner, partnerShare } = asked[0].subscription_data!.metadata!;
+  assert.deepEqual([partner, partnerShare], [id, "270"]);
+  assert.equal(asked[0].cancel_url, `${appUrl(app)}/buy?code=PODCAST10`);
+
+  await buy("THANKS");
+  assert.deepEqual([asked[1].discounts, asked[1].subscription_data!.metadata!.partnerShare], [undefined, "300"]);
+  await buy("");
+  assert.equal(asked[2].subscription_data!.metadata!.partner, undefined);
+
+  // Never the full price without a word.
+  for (const wrong of ["OLD", "NOBODY", "ELSEWHERE", "x y"]) assert.deepEqual(went(await buy(wrong)), problem("code"), wrong);
+  assert.deepEqual(went(await buy("podcast10", "no")), [303, `${appUrl(app)}/buy?problem=consent&code=PODCAST10`]);
+  assert.equal(asked.length, 3);
 });
 
 test("without the box ticked nobody reaches Checkout", async () => {

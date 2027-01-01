@@ -55,9 +55,9 @@ export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, upd
   return prisma.release.create({ data: { app, version, build, notes, size: disk.length, disk, archive, manifest }, select: { id: true } });
 }
 
-/** The newest one that is out, without its files. */
-export const newestRelease = (app: string) =>
-  prisma.release.findFirst({ where: { app, isPublished: true }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
+/** The newest one that is out, or the newest up to a build, without its files. */
+export const newestRelease = (app: string, upTo?: number) =>
+  prisma.release.findFirst({ where: { app, isPublished: true, build: { lte: upTo } }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
 
 /** The version people get now: the newest published release's, or the one the app was listed with. */
 export async function currentVersion(app: AppInfo): Promise<string> {

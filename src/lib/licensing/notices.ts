@@ -58,10 +58,10 @@ export async function revoke(licenceId: string, send: Mailer, data: { renewal?: 
 export const NO_LINKS = "Key links are not set up (KEY_LINK_SECRET). The old key still works.";
 
 /**
- * Replaces the key and emails a link to the new one. Says whether that link's email went,
- * or null if no link can be made: then the key stays as it is and nothing is sent.
+ * Replaces the key and emails a link to the new one. Gives the link too, for when
+ * the email doesn't arrive. Null if no link can be made: then the key stays as it is and nothing is sent.
  */
-export async function reissueAndSend(licenceId: string, send: Mailer): Promise<boolean | null> {
+export async function reissueAndSend(licenceId: string, send: Mailer): Promise<{ emailed: boolean; link: string } | null> {
   let made;
   try {
     made = await reissue(licenceId, new Date(), true);
@@ -73,5 +73,6 @@ export async function reissueAndSend(licenceId: string, send: Mailer): Promise<b
   const { token, oldKeyEnd } = made;
   const emailed = await sendKeyLink(licenceId, async () => token!, send);
   await notify(licenceId, "reissued", oldKeyEnd, send);
-  return emailed;
+  const { app } = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
+  return { emailed, link: `${appUrl(findApp(app)!)}/key/${token}` };
 }

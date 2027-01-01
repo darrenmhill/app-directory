@@ -28,6 +28,11 @@ export interface AppInfo extends Terms {
   requires: string;
   /** Apple has checked it, so macOS opens it without a warning. Until then its page explains what to do. */
   isRegistered: boolean;
+  /**
+   * Copies up to this build don't show the site their trial or licence, so this is the newest
+   * they are given. Later builds are only for computers with one that runs. Never raise it.
+   */
+  lastOpenBuild: number;
   /** The start of its licence keys. */
   keyPrefix: string;
   /**
@@ -45,7 +50,8 @@ export const apps: Record<string, AppInfo> = {
     path: "/audio",
     // host: "audio.inzite.com",
     tagline: "Music on your Mac at 432 Hz, or without the singer",
-    version: "1.0.2",
+    version: "1.0.4",
+    lastOpenBuild: 105,
     isRegistered: false,
     requires: "macOS 14.2 or later, Apple silicon",
     trialDays: 7,
@@ -61,6 +67,7 @@ export const apps: Record<string, AppInfo> = {
     path: "/pecc",
     tagline: "Plans for PE-CC, a web app",
     version: "",
+    lastOpenBuild: 0,
     isRegistered: false,
     requires: "",
     trialDays: 0,

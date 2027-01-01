@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apps, licenceApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
+import { KeyLinkCard, type NewLink } from "@/components/key-link-card";
 
 interface Activation { id: string; device: string; appVersion: string; firstSeen: string; lastSeen: string }
 interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; reference: string | null; stripeSubscriptionId: string | null; renewal: string | null; renewsAt: string | null; note: string; createdAt: string; activations: Activation[] }
@@ -36,6 +37,7 @@ export default function LicencesPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [isAdding, setAdding] = useState(false);
   const [fresh, setFresh] = useState<{ key: string; email: string } | null>(null);
+  const [newLink, setNewLink] = useState<NewLink | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [now] = useState(() => Date.now());
@@ -63,10 +65,10 @@ export default function LicencesPage() {
     setError("");
     setNotice("");
     try {
-      // Only "New key" says whether it emailed
-      const { emailed, email } = await adminFetch<{ emailed?: boolean; email?: string }>(`/api/admin/licences/${l.id}`, "PATCH", body);
-      if (emailed === false) setError(`A new key was made, but the email to ${email} failed. Use New key to try again.`);
-      else setNotice(emailed ? `A new key was made and a link was emailed to ${email}.` : done);
+      // Only "New key" gives a link
+      const made = await adminFetch<Partial<NewLink>>(`/api/admin/licences/${l.id}`, "PATCH", body);
+      if (made.link) setNewLink(made as NewLink);
+      else setNotice(done);
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -105,6 +107,8 @@ export default function LicencesPage() {
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</p>}
+
+      {newLink && <KeyLinkCard key={newLink.link} {...newLink} onDone={() => setNewLink(null)} />}
 
       {fresh && (
         <div role="status" className="rounded-xl border border-accent bg-white p-5 shadow-sm">
@@ -149,6 +153,7 @@ export default function LicencesPage() {
                   <span className="min-w-0 flex-1 basis-56"><span className="block truncate font-medium text-gray-900">{l.email}</span><span className="block truncate text-sm text-gray-500">{[l.name, apps[l.app]?.name ?? l.app].filter(Boolean).join(" · ")}</span></span>
                   <span className="text-sm tabular-nums text-gray-600">…{l.keyEnd}</span>
                   <span className="text-sm text-gray-600">{l.activations.length} of {l.maxDevices} Macs</span>
+                  {l.activations.length > 0 && <span className="text-sm text-gray-600">version {[...new Set(l.activations.map((a) => a.appVersion || "unknown"))].join(", ")}</span>}
                   <span className="text-sm text-gray-600">until {day(l.expiresAt)}</span>
                   <span className="text-sm text-gray-600">{renewalText(l)}</span>
                   <span className={`rounded-full px-3 py-1 text-xs font-medium ${colour}`}>{word}</span>
@@ -169,7 +174,7 @@ export default function LicencesPage() {
                     <div className="flex flex-wrap gap-2">
                       <button className={small} onClick={() => act(l, { action: "renew" }, `Add a year for ${l.email}?`)}>Add a year</button>
                       <button className={small} onClick={() => act(l, { action: "edit", maxDevices: l.maxDevices + 1 })}>One more Mac</button>
-                      <button className={small} onClick={() => act(l, { action: "new-key" }, "Make a new key? The old one stops working.")}>New key</button>
+                      {!l.isRevoked && <button className={small} onClick={() => act(l, { action: "new-key" }, "Make a new key? The old one stops working.")}>New key</button>}
                       {l.isRevoked
                         ? <button className={small} onClick={() => act(l, { action: "restore" })}>Restore</button>
                         : <button className={`${small} text-red-700`} onClick={() => act(l, { action: "revoke" }, `Revoke the licence of ${l.email}? The app stops within a day, or two weeks if that Mac is offline.${l.stripeSubscriptionId ? " This does not stop Stripe billing. Use Cancel now for that." : ""}`)}>Revoke</button>}

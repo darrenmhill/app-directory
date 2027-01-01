@@ -4,6 +4,7 @@
 import type Stripe from "stripe";
 import { findApp, findLicenceApp } from "../apps";
 import { issue } from "../licensing";
+import { storeLink } from "../licensing/key-link";
 import { revoke } from "../licensing/notices";
 import { handlePlanEvent } from "../plans/webhook";
 import { prisma } from "../prisma";
@@ -44,7 +45,13 @@ async function ensureLicence(sub: SubscriptionFacts & { app: string }, email: st
     await setRenewal(sub.id, sub.renewal);
   } finally {
     // The key is only known now, so it is sent even if the lines above failed.
-    if (key) await deliverKey(id, key, send);
+    if (key) {
+      // First, as the buyer is looking at the thank-you page and a mail server can be slow.
+      if (sub.claim) {
+        await storeLink(id, "deliver", sub.claim, key).catch((err) => console.error(`[Licence] ${id} can't be shown on the thank-you page:`, err instanceof Error ? err.message : err));
+      }
+      await deliverKey(id, key, send);
+    }
   }
   return id;
 }
@@ -72,6 +79,8 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
   if (!sub) return;
   const email = sub.email || invoice.email;
   const licenceId = await ensureLicence(sub, email, invoice.periodEnd, send);
+  // Partners earn on the first payment only.
+  const partner = invoice.kind === "new" && sub.partner && (await prisma.partner.count({ where: { id: sub.partner.id } })) ? sub.partner : null;
   // One row for each invoice: a repeat of the event is skipped.
   await prisma.payment.createMany({
     data: {
@@ -87,6 +96,8 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
       currency: invoice.currency,
       // A licence is never changed in place, so it has no pro rata payments.
       kind: invoice.kind === "change" ? "renewal" : invoice.kind,
+      partnerId: partner?.id,
+      partnerSharePence: partner?.sharePence,
     },
     skipDuplicates: true,
   });
