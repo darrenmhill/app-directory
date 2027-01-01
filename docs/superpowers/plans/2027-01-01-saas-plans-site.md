@@ -24,6 +24,7 @@
 - `prisma db push` must not lose data: new tables and new nullable columns only.
 - CLAUDE.md documents every new env var, route, table and admin page, in the file's existing style.
 - A plan app has no licence keys, activations or key emails: nothing in `src/lib/licensing` runs for it.
+- Reusable (owner, 1 Jan 2027): both the licence model and the plan model serve any future app. Nothing outside the `apps` registry entry and tests names a specific plan app; routes take `[slug]`, env vars are per slug.
 - No secret in a commit. Push only to `claude/sweet-curie-r00a06`.
 
 ## Review Focus
@@ -167,7 +168,7 @@
 ### Task 8: Terms and privacy pages (unpublished until on sale)
 
 **Files:**
-- Create: `src/app/apps/pecc/terms/page.tsx`, `src/app/apps/pecc/privacy/page.tsx`
+- Create: `src/components/plan-legal/{terms,privacy}.tsx` (shared, filled from `AppInfo`, `Plan`, `PlanApp`), served for every `kind: "plan"` app at `<app path>/terms` and `<app path>/privacy` through one dynamic route (e.g. `src/app/plans/[slug]/{terms,privacy}/page.tsx` plus rewrites from the app's `path`); nothing names a specific app
 - Modify: `src/app/sitemap.ts` (listed only when a PE-CC plan `isOnSale`)
 - Test: `tests/legal.test.ts`
 
