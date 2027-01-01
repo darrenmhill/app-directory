@@ -1,0 +1,104 @@
+# SaaS plans (PE-CC first) — design
+
+Date: 1 Jan 2027. Repositories: `darrenmhill/app-directory` (this site, billing) and `darrenmhill/PEOriginator` (PE-CC, the app).
+
+## Intent
+
+This site already sells desktop-app licences through Stripe. It must also sell **plans** for web apps that have their own accounts, starting with PE-CC. A PE-CC customer is an **organisation**. Its plan is a **tier**, and a tier is a **user band** (PE-CC's existing `seats` quota: starter 3, professional 10, enterprise unlimited). Each tier is billed **monthly or yearly**. The organisation can move between tiers and between monthly and yearly at any time; the shortest period is one month and changes are **pro rata**.
+
+## Goals
+
+- One place for all billing: this site runs Checkout, the webhook, and `/admin/payments` for every app, licences and plans alike.
+- PE-CC keeps owning what a tier grants (features, quotas, enforcement). Billing only sets which tier an organisation is on, and until when.
+- Stripe does the pro rata arithmetic; neither service computes money.
+
+## Non-goals
+
+- Per-seat quantity billing (a tier is a band at a flat price).
+- Usage-based billing (AI spend, runs) — PE-CC's quotas stay limits, not charges.
+- Coupons and discounts (parked feature).
+- Self-serve Enterprise (see Open questions).
+
+## Anti-goals
+
+- An organisation charged for a tier it did not get, or given a tier it did not pay for, for longer than a retry window.
+- A downgrade that deletes or hides an organisation's data. (PE-CC's rule stays: a smaller tier keeps what it has and cannot add.)
+- This site needing PE-CC's user accounts, or PE-CC needing Stripe keys.
+
+## Approaches
+
+- **1. This site runs billing for all apps; PE-CC is told of changes (chosen by the owner).** One Stripe integration, one admin. Costs: two services must agree; a change reaching PE-CC can be delayed while PE-CC is down (retried, and PE-CC can ask).
+- 2. PE-CC runs its own Checkout and webhook. Simpler coupling, but billing built twice and admin split. Not chosen.
+
+## Owner decisions (1 Jan 2027)
+
+- Approach 1.
+- Tier = user band, flat price per tier per period.
+- Upgrade (higher tier, or monthly → yearly): **at once**, Stripe charges the pro rata difference for the time left (`proration_behavior: always_invoice`).
+- Downgrade (lower tier, or yearly → monthly): **at the end of the paid period**, no refund or credit. The current tier stays until then.
+- After a mid-month upgrade, PE-CC gives the new tier's **full** monthly quotas at once; what was used this month counts against them.
+
+## Design
+
+### Plans on this site
+
+- `src/lib/apps/index.ts`: an app gets `kind: "licence" | "plan"`. PE-CC is a `plan` app (slug `pecc`).
+- New table `Plan`: `app`, `tier` (PE-CC's tier slug), `name`, `monthlyPence`, `yearlyPence` (both before VAT; null = not offered), `sortOrder`, `isOnSale`. Edited at `/admin/apps/<slug>/plans`. A changed price applies to new subscriptions and to existing ones at their next renewal only if the owner presses "Apply to existing" (parked with the price-rise feature; until then existing subscriptions keep their price).
+- New table `PlanSubscription`: `app`, `account` (PE-CC's organisation ID), `email` (the buyer), `stripeCustomerId`, `stripeSubscriptionId` (`@@index`), `tier`, `interval` (`month` | `year`), `status` (`active` | `cancelling` | `past_due` | `ended`), `currentPeriodEnd`, `pendingTier`, `pendingInterval`, `pendingFrom`, `updatedAt`. One live row per (`app`, `account`). `Payment` rows (existing table) link to it as they link to licences.
+
+### Buying (from inside PE-CC)
+
+1. An org admin in PE-CC opens `/org/subscription` and chooses a tier and monthly or yearly.
+2. PE-CC's server calls `POST /api/apps/pecc/plan-checkout` on this site with `{ account, email, tier, interval, returnUrl }`, authenticated with the app's secret (`Authorization: Bearer`, one secret per plan app, env `PLAN_SECRET_PECC`, compared in constant time).
+3. This site makes a Checkout session (`mode: subscription`, Stripe Tax, inline `price_data` for that tier and interval, `metadata: { app, account, tier }`, the same consent wording as today) and answers `{ url }`. PE-CC sends the browser there.
+4. After payment Stripe returns the browser to `returnUrl` (must be on the app's registered origin). The webhook is the only writer.
+
+### Changing plan
+
+- PE-CC's page offers the allowed moves and calls `POST /api/apps/pecc/plan-change` `{ account, tier, interval }` (same auth).
+  - **Upgrade:** this site updates the Stripe subscription item to the new price with `proration_behavior: always_invoice` (charged now). PE-CC is told once `invoice.paid` confirms it.
+  - **Downgrade:** this site schedules it for `currentPeriodEnd` with a Stripe subscription schedule; `pendingTier`/`pendingInterval`/`pendingFrom` are set so PE-CC can show "Moves to Starter on 1 Feb". Cancelling a pending downgrade is `plan-change` back to the current tier.
+  - What counts as an upgrade: a higher tier by `sortOrder`, or the same tier monthly → yearly. Tier up and yearly → monthly together: treated as an upgrade of the tier now and the interval change at period end (two steps, both shown).
+- Cancel and card changes: the Stripe Customer Portal (cancel at period end). PE-CC links to it through `POST /api/apps/pecc/plan-portal` → `{ url }`.
+- A downgrade to a tier whose `seats` is below the organisation's current members is allowed (PE-CC's rule: keeps what it has, cannot add). PE-CC shows a warning before confirming.
+
+### Telling PE-CC
+
+- Whenever a `PlanSubscription` changes, this site POSTs to PE-CC's `PLAN_WEBHOOK_URL` (env, per app) the state `{ account, tier, interval, status, currentPeriodEnd, pendingTier, pendingFrom, version }`, signed with Ed25519 (`LICENCE_PRIVATE_KEY`, the key the apps already trust; PE-CC holds the public half). `version` rises with each change so an older message never overwrites a newer one.
+- Sent from a table-backed outbox (`PlanNotice`: payload, attempts, nextAttemptAt, sentAt), retried with backoff (1 min doubling to 1 h, for 3 days), so a PE-CC outage delays but never loses a change. The webhook writes the outbox row in the same transaction as the subscription change.
+- PE-CC can also ask `GET /api/apps/pecc/plan?account=…` (same auth) for the same signed state, used on its `/org/subscription` page and by a daily reconcile.
+
+### In PE-CC
+
+- Verifies the signature and `version`, then sets `Organisation.tierId` to the tier with that slug and keeps `currentPeriodEnd`, `status` and the pending change for display.
+- `status: ended` or `past_due` beyond the period end → the organisation moves to the `demo` tier (data kept; PE-CC's rule). Which tier a lapsed organisation falls to is a setting, default `demo`.
+- `/org/subscription` shows the plan, renewal date, pending change, and the buttons above. `/admin/tiers` is unchanged, except that a tier sold on this site shows its price (read from this site).
+- Monthly quotas: unchanged (calendar month); after an upgrade the new tier's full quota applies at once.
+
+### Admin on this site
+
+- `/admin/payments` lists plan payments beside licence payments, filtered by app.
+- `/admin/subscriptions` (new): each `PlanSubscription` with app, organisation ID, tier, interval, status, renews, pending change, link to Stripe; actions Cancel at period end and Cancel now (no refund).
+
+## Security
+
+- Plan APIs: per-app secret, constant-time compare, JSON capped with `readJson`, rate-limited per app; never reachable from a browser (no cookies, no CORS).
+- `returnUrl` only on the app's registered origin (no open redirect).
+- Messages to PE-CC signed; PE-CC refuses unsigned, wrongly signed, or older-`version` messages.
+- No card data on either service (Stripe-hosted).
+
+## Constraints
+
+- `prisma db push` safety: new tables only; no new unique constraint on existing tables.
+- Stripe API version stays `2026-12-16.endive`; prices stay inline (`price_data`), as for licences, so no Prices permission; new restricted-key permission: Subscription Schedules (write), and Subscriptions (write) already covers item updates — to be confirmed in test mode.
+- Terms: the PE-CC plan needs its own terms (renewal, pro rata, downgrades at period end, price rise notice). Owner and lawyer.
+
+## Open questions (owner)
+
+- Enterprise (unlimited users): sold on this site at a fixed price, or by hand ("Contact us", tier set by a platform admin)?
+- Is a free tier (PE-CC's `demo`) where organisations start and fall back to?
+- Trial for PE-CC plans: none, or N days?
+
+## Left to the builder
+
+Table and route naming, the admin page layouts, the outbox runner (in-process timer vs. on each request), PE-CC's UI layout.
