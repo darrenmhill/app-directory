@@ -3,7 +3,7 @@ import { apps, length, priceText } from "@/lib/apps";
 import { withTerms } from "@/lib/apps/terms";
 import { basePath } from "@/lib/apps/base";
 import { isSellable } from "@/lib/payments/checkout";
-import { findPartner } from "@/lib/payments/partners";
+import { findCode } from "@/lib/payments/codes";
 import { recurringFor } from "@/lib/payments/interval";
 import { stripeApi } from "@/lib/payments/stripe";
 import { CountryPrice } from "../country-price";
@@ -23,9 +23,9 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
   const app = await withTerms(apps.inziteaudio), price = priceText(app.pricePence), term = length(app.licenceDays);
   const recurring = recurringFor(app.licenceDays);
   const onSale = stripeApi() !== null && recurring !== null && isSellable(app);
-  const { country, problem: sentBack, code } = await searchParams;
-  const partner = onSale ? await findPartner(code, app.slug) : null;
-  const problem = onSale && code && !partner ? "code" : sentBack;
+  const { country, problem: sentBack, code: typed } = await searchParams;
+  const code = onSale && typed ? await findCode(typed, app) : null;
+  const problem = onSale && typed && !code ? "code" : sentBack;
   const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
   return (
     <main className="mx-auto max-w-3xl px-5 py-16">
@@ -41,9 +41,9 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
       <section id="buy" className="scroll-mt-6">
       {onSale ? (
         <>
-          <CountryPrice app={app} query={country} discount={partner?.discountPercent} />
-          {partner ? (
-            <p role="status" className="mt-4 text-sm">Code <strong>{partner.code}</strong> is applied. <Link href="?#buy" className="text-(--ia-accent) underline underline-offset-4">Remove it</Link></p>
+          <CountryPrice app={app} query={country} firstPence={code?.firstPence} />
+          {code ? (
+            <p role="status" className="mt-4 text-sm">Code <strong>{code.code}</strong> is applied. <Link href="?#buy" className="text-(--ia-accent) underline underline-offset-4">Remove it</Link></p>
           ) : (
             <form method="get" action="#buy" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
               <label htmlFor="code">Have a code?</label>
@@ -54,10 +54,10 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
           {/* Here and not at the top, as applying a code scrolls to #buy. */}
           {problem === "code" && <p role="alert" className="mt-3 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems.code}</p>}
           <p className="mt-6 leading-relaxed text-(--ia-soft)">
-            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at {partner?.discountPercent ? "the full price" : "this price"} until you cancel. You can cancel at any time.
+            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at {code?.coupon ? "the full price" : "this price"} until you cancel. You can cancel at any time.
           </p>
           <form method="post" action={`/api/apps/${app.slug}/checkout`} className="mt-4">
-            {partner && <input type="hidden" name="code" value={partner.code} />}
+            {code && <input type="hidden" name="code" value={code.code} />}
             <label className="flex items-start gap-3 leading-relaxed">
               <input type="checkbox" name="consent" value="yes" required className="mt-1.5 size-4 accent-(--ia-accent)" />
               I want InziteAudio now, and I understand I then lose the 14-day right to cancel.

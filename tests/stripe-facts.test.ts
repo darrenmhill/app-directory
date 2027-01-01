@@ -30,6 +30,7 @@ test("a subscription is read into the facts the site keeps", () => {
     app: "inziteaudio",
     claim: null,
     partner: null,
+    offer: null,
     email: "a@example.com",
     renewal: "active",
     periodEnd: new Date(periodEnd * 1000),

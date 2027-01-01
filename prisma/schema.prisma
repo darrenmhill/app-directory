@@ -152,12 +152,27 @@ model Payment {
   partnerSharePence     Int?
   // What the partner has had of it. Null until it is first settled.
   partnerPaidPence      Int?
+  // The offer the buyer used. First payments only.
+  offerId               String?
+  offer                 Offer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
 
   @@index([app, createdAt])
   @@index([partnerId, createdAt])
 }
 
 // Someone who sends buyers, such as a podcast. Never deleted, only switched off, as payments name them.
+// A first payment of £1 for one person, by a code that works once. Nobody earns from it.
+model Offer {
+  id        String    @id @default(cuid())
+  app       String
+  code      String    @unique
+  // Who it is for: only the admin sees it
+  note      String
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  payments  Payment[]
+}
+
 model Partner {
   id              String    @id @default(cuid())
   name            String

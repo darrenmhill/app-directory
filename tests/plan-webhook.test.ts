@@ -461,7 +461,7 @@ test("subscribing again after the end: a new subscription whose versions follow 
 
 test("an invoice without the subscription's details is routed by the subscription", async () => {
   const { api } = stripe({ sub_p1: { status: "active" } }, {
-    subscription: async (id) => ({ id, customerId: "cus_p1", app: "pecc", claim: null, partner: null, email: "", renewal: "active", periodEnd: y2028 }),
+    subscription: async (id) => ({ id, customerId: "cus_p1", app: "pecc", claim: null, partner: null, offer: null, email: "", renewal: "active", periodEnd: y2028 }),
   });
   await handle(invoiceEvent("invoice.paid", "in_p1", "sub_p1", undefined), api);
   assert.deepEqual([(await rows()).length, await prisma.payment.count(), await prisma.licence.count()], [1, 1, 0]);

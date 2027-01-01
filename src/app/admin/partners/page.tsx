@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/admin-fetch";
 import { apps, appUrl, licenceApps, priceText } from "@/lib/apps";
+import { CopyLink } from "../copy-link";
 import { DISCOUNTS } from "@/lib/payments/partner-terms";
 
 interface Partner { id: string; app: string; name: string; code: string; discountPercent: number; sharePercent: number; isActive: boolean; pageToken: string; sales: number; waitingPence: number; owedPence: number; paidPence: number; stripePayeeId: string | null; isPayeeReady: boolean }
@@ -11,11 +12,6 @@ const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3
 const small = "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50";
 const main = "rounded-lg bg-accent-dark px-4 py-2 text-sm font-medium text-white hover:opacity-90";
 const money = (pence: number) => (pence < 0 ? `−${priceText(-pence)}` : pence === 0 ? "£0" : priceText(pence));
-
-function CopyLink({ url, children }: { url: string; children: string }) {
-  const [copied, setCopied] = useState(false);
-  return <button type="button" className={small} onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true), () => window.prompt("Copy this link", url))}>{copied ? "Copied" : children}</button>;
-}
 
 /** The fields that a new partner and a change share. */
 function Terms({ partner }: { partner?: Partner }) {

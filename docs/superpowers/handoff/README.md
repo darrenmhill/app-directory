@@ -8,7 +8,7 @@ Where the payments work stands, for the next session. Read this first, then `CLA
 - Buy page `#buy` anchor and the corrected renewal text (`0af838b`).
 - `55e2529`: a licence pass carries `renews` while renewal is active (deployed 1 Jan 2027, Railway SUCCESS).
 
-## On `saas-plans`, NOT deployed (taken up again on 1 Jan 2027)
+## On `saas-plans`, deployed to the live site on 1 January 2027, with no plan on sale (taken up again on 1 Jan 2027)
 
 - The site half of the SaaS plans: Tasks 1–9 are done, merged with `main` (partner codes, payouts, users, downloads by day), and every deferred minor is fixed or ruled on in the ledger.
 - Partner codes, downloads and the users page are for licence apps only.

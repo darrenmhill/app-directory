@@ -138,6 +138,7 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 
 - Spec: `docs/superpowers/specs/2027-01-01-partner-codes-design.md`. `/admin/partners` makes codes; `src/lib/payments/partners.ts` works out what is owed; `/partner/<token>` is the partner's own page
 - Partners earn on a buyer's **first payment only**. The share is fixed at checkout, in pence before VAT, as `metadata.partnerShare`, and owed after 30 days
+- `/admin/offers` makes a code for one person (`Offer`, `src/lib/payments/offers.ts`): the first payment is 83p before VAT (£1 with UK VAT), then the full price, nobody earns, and it ends once it is paid with. Its Stripe coupon is `first-payment-minus-<pence>` (amount off, GBP, duration `once`), by hand for the price less 83p: **after a change of price make the new one**, or these codes say that payments aren't working. `codes.ts` (`findCode`) is what a code of either kind does
 - Discounts are Stripe coupons `first-payment-<percent>` (duration `once`), made by hand in Stripe for each of `DISCOUNTS` in `partner-terms.ts`. Checkout fails for a percentage without its coupon
 - Nothing here sends money: Mark as paid only notes a payout made in Stripe's dashboard
 - Partners give Stripe their bank details from their own page (`payout-setup.ts`). The Stripe key needs write access to recipient accounts and account links. Once Stripe can pay a partner, only the admin can let them change that

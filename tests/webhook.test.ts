@@ -36,7 +36,7 @@ const refunded = (amount_refunded: number, extra: object = {}) =>
   event("charge.refunded", { id: "ch_1", payment_intent: "pi_1", amount: 1199, amount_refunded, ...extra });
 
 const subFacts = (extra: Partial<SubscriptionFacts> = {}): SubscriptionFacts =>
-  ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", claim: null, partner: null, email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
+  ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", claim: null, partner: null, offer: null, email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
 const invoiceFacts = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
   id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "invoice@example.com",
   amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd: y2028, refundedPence: 0, ...extra,
