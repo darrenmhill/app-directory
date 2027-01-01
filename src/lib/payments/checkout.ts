@@ -2,18 +2,19 @@ import type Stripe from "stripe";
 import { appUrl, findApp, type AppInfo } from "../apps";
 import { withTerms } from "../apps/terms";
 import { getClientKey } from "../client-ip";
-import { hasLinkSecret } from "../licensing/key-link";
+import { hashToken, hasLinkSecret } from "../licensing/key-link";
 import { readCapped } from "../read-json";
 import type { SlidingLimit } from "../sliding-limit";
+import { boughtCookie, boughtToken } from "./bought";
 import { recurringFor } from "./interval";
 import type { StripeApi } from "./stripe";
 
 const MAX_BODY_BYTES = 2048;
 
-/** What Checkout is asked for. The app needs a price, and a licence length that Stripe can bill. */
-export function checkoutParams(app: AppInfo, consentAt: Date): Stripe.Checkout.SessionCreateParams {
+/** What Checkout is asked for. The app needs a price, and a licence length that Stripe can bill. `claim` is the hash of the browser's secret. */
+export function checkoutParams(app: AppInfo, consentAt: Date, claim: string): Stripe.Checkout.SessionCreateParams {
   // Kept on the subscription too, which is what later events read.
-  const metadata = { app: app.slug, consentAt: consentAt.toISOString() };
+  const metadata = { app: app.slug, consentAt: consentAt.toISOString(), claim };
   return {
     mode: "subscription",
     line_items: [
@@ -45,7 +46,7 @@ export function isSellable(app: AppInfo): boolean {
 }
 
 const refuse = (status: number) => new Response(null, { status });
-const seeOther = (url: string) => new Response(null, { status: 303, headers: { Location: url } });
+const seeOther = (url: string, headers: Record<string, string> = {}) => new Response(null, { status: 303, headers: { Location: url, ...headers } });
 
 /** Takes the buy page's form and sends the buyer on to Checkout, or back to the page with the problem. */
 export async function startCheckout(request: Request, slug: string, api: StripeApi | null, limit: SlidingLimit): Promise<Response> {
@@ -62,7 +63,8 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
   if (new URLSearchParams(body.toString("utf8")).get("consent") !== "yes") return back("consent");
 
   try {
-    return seeOther(await api.checkout(checkoutParams(app, new Date())));
+    const token = await boughtToken(request);
+    return seeOther(await api.checkout(checkoutParams(app, new Date(), hashToken(token))), { "Set-Cookie": boughtCookie(token) });
   } catch (err) {
     console.error(`[Checkout] No session for ${app.slug}:`, err instanceof Error ? err.message : err);
     return back("unavailable");

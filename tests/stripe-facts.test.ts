@@ -28,11 +28,16 @@ test("a subscription is read into the facts the site keeps", () => {
     id: "sub_1",
     customerId: "cus_1",
     app: "inziteaudio",
+    claim: null,
     email: "a@example.com",
     renewal: "active",
     periodEnd: new Date(periodEnd * 1000),
   });
   assert.equal(subscriptionFacts(subscription({ metadata: {} })).app, null);
+  // Only what checkout puts there: the hash of a token.
+  const hash = "0a".repeat(32);
+  assert.equal(subscriptionFacts(subscription({ metadata: { claim: hash } })).claim, hash);
+  for (const claim of ["", "x", hash.toUpperCase(), `${hash}0`]) assert.equal(subscriptionFacts(subscription({ metadata: { claim } })).claim, null, claim);
   const bare = subscriptionFacts(subscription({ customer: "cus_2" }));
   assert.deepEqual([bare.customerId, bare.email], ["cus_2", ""]);
 });

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { apps } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { viewLink } from "@/lib/licensing/key-link";
+import { showKey } from "./actions";
 import { Gone, ShowKey } from "./show-key";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export default async function KeyPage({ params }: { params: Promise<{ token: str
       {link.state === "gone" ? (
         <Gone lostKey={lostKey} />
       ) : (
-        <ShowKey token={token} purpose={link.purpose} appName={link.appName} keyEnd={link.keyEnd} lostKey={lostKey} />
+        <ShowKey show={showKey.bind(null, token)} purpose={link.purpose} appName={link.appName} keyEnd={link.keyEnd} lostKey={lostKey} />
       )}
     </main>
   );

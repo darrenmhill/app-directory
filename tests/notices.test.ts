@@ -114,7 +114,10 @@ test("a reissue stops the old key, frees the Macs, and sends one link and one no
   const ask = (k: string) => check({ app: apps.inziteaudio, device: "0".repeat(64), nonce: "abcdefghijklmnop", key: k });
   await ask(key);
   const { keyEnd } = await stored(id);
-  assert.equal(await reissueAndSend(id, send), true);
+  const made = (await reissueAndSend(id, send))!;
+  assert.equal(made.emailed, true);
+  // The admin can pass on the same link by other means.
+  assert.ok(sent[0].text.includes(`${made.link}\n`));
   assert.deepEqual(await ask(key), { problem: "unknown-key" });
   assert.equal(await prisma.activation.count({ where: { licenceId: id } }), 0);
   assert.deepEqual(sent.map((m) => m.subject), ["Your InziteAudio licence", "A new InziteAudio key was made"]);
@@ -181,12 +184,17 @@ test("a notice that fails changes nothing about the answer", async (t) => {
 test("New key on the licences page emails a link and doesn't answer with the key", async (t) => {
   const { id } = await sell();
   const before = await stored(id);
-  assert.deepEqual(await patch(id, "new-key"), [200, { ok: true, emailed: true, email: "a@example.com" }]);
+  const [status, answer] = await patch(id, "new-key");
+  assert.deepEqual([status, answer], [200, { ok: true, emailed: true, email: "a@example.com", link: answer.link }]);
+  assert.ok(posted[0].text.includes(`${answer.link}\n`));
   assert.notEqual((await stored(id)).keyHash, before.keyHash);
   assert.deepEqual(posted.map((m) => m.subject), ["Your InziteAudio licence", "A new InziteAudio key was made"]);
   t.mock.method(console, "error", () => {});
   down = true;
-  assert.deepEqual(await patch(id, "new-key"), [200, { ok: true, emailed: false, email: "a@example.com" }]);
+  const unsent = (await patch(id, "new-key"))[1];
+  assert.equal(unsent.emailed, false);
+  // The email failed, and the link still works.
+  assert.ok((await spendLink(token(unsent.link)))?.key);
 });
 
 test("New key without the link secret says so, and the old key still works", async (t) => {

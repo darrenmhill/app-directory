@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apps, priceText } from "@/lib/apps";
+import { KeyLinkCard, type NewLink } from "@/components/key-link-card";
 import { adminFetch, day } from "@/lib/admin-fetch";
 import type { PaymentRow, Totals } from "@/lib/payments/admin";
 
@@ -37,6 +38,7 @@ export default function PaymentsPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
+  const [newLink, setNewLink] = useState<NewLink | null>(null);
   const load = useCallback(async () => {
     try {
       setList(await adminFetch<List>(`/api/admin/payments?${new URLSearchParams({ app, status, page: String(page) })}`));
@@ -56,10 +58,9 @@ export default function PaymentsPage() {
     setNotice("");
     setBusy(true);
     try {
-      const { emailed } = await adminFetch<{ emailed?: boolean }>(`/api/admin/payments/${p.id}`, "POST", { action });
-      if (action === "refund") setNotice("Refund sent to Stripe. The table updates when Stripe confirms it.");
-      else if (emailed) setNotice(`A new key was made and a link was emailed to ${p.licence?.email}.`);
-      else setError("New key made, but the email failed. Use Send key again.");
+      const made = await adminFetch<Partial<NewLink>>(`/api/admin/payments/${p.id}`, "POST", { action });
+      if (made.link) setNewLink({ link: made.link, emailed: !!made.emailed, email: p.licence?.email ?? p.email });
+      else setNotice("Refund sent to Stripe. The table updates when Stripe confirms it.");
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -73,6 +74,7 @@ export default function PaymentsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
+      {newLink && <KeyLinkCard key={newLink.link} {...newLink} onDone={() => setNewLink(null)} />}
 
       {list?.totals.map((t) => (
         <dl key={`${t.app} ${t.period}`} className="grid grid-cols-3 gap-x-6 gap-y-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-4">

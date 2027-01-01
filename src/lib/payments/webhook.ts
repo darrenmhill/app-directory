@@ -4,6 +4,7 @@
 import type Stripe from "stripe";
 import { findApp } from "../apps";
 import { issue } from "../licensing";
+import { storeLink } from "../licensing/key-link";
 import { revoke } from "../licensing/notices";
 import { prisma } from "../prisma";
 import { RENEWAL_MARGIN_DAYS } from "./interval";
@@ -43,7 +44,13 @@ async function ensureLicence(sub: SubscriptionFacts & { app: string }, email: st
     await setRenewal(sub.id, sub.renewal);
   } finally {
     // The key is only known now, so it is sent even if the lines above failed.
-    if (key) await deliverKey(id, key, send);
+    if (key) {
+      // First, as the buyer is looking at the thank-you page and a mail server can be slow.
+      if (sub.claim) {
+        await storeLink(id, "deliver", sub.claim, key).catch((err) => console.error(`[Licence] ${id} can't be shown on the thank-you page:`, err instanceof Error ? err.message : err));
+      }
+      await deliverKey(id, key, send);
+    }
   }
   return id;
 }

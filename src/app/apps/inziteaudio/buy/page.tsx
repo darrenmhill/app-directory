@@ -56,7 +56,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
       )}
       </section>
       <h2 className="mt-14 text-2xl font-bold">Already have a key?</h2>
-      <p className="mt-3 leading-relaxed text-(--ia-soft)">Open InziteAudio, choose Settings, and enter it under Licence. While your subscription runs, it renews by itself and your key goes on working. If it has ended, buying again gives you a new key: we email you a link to it.</p>
+      <p className="mt-3 leading-relaxed text-(--ia-soft)">Open InziteAudio, choose Settings, and enter it under Licence. While your subscription runs, it renews by itself and your key goes on working. If it has ended, buying again gives you a new key.</p>
       {portal && (
         <p className="mt-3">
           <a href={portal} className="text-(--ia-accent) underline underline-offset-4">Manage your subscription</a>

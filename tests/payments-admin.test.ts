@@ -162,7 +162,9 @@ test("send key again replaces the key and emails a link to it", async () => {
   const before = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
   const sent: [string, Parameters<Mailer>[1]][] = [];
   const response = await actOnPayment(payment.id, "send-key", null, async (to, mail) => void sent.push([to, mail]));
-  assert.deepEqual(await answer(response), [200, { ok: true, emailed: true }]);
+  const [status, { link, ...rest }] = await answer(response);
+  assert.deepEqual([status, rest], [200, { ok: true, emailed: true }]);
+  assert.match(link, /^https:\/\/apps\.inzite\.com\/audio\/key\/[A-Za-z0-9_-]{43}$/);
   const now = await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } });
   assert.notEqual(now.keyHash, before.keyHash);
   assert.ok(now.keyEmailedAt);
@@ -178,7 +180,9 @@ test("send key again says when the email failed", async (t) => {
   const licenceId = await licence();
   const payment = await pay({ licenceId });
   const response = await actOnPayment(payment.id, "send-key", null, async () => { throw new Error("Mailbox full"); });
-  assert.deepEqual(await answer(response), [200, { ok: true, emailed: false }]);
+  const [status, { link, ...rest }] = await answer(response);
+  assert.deepEqual([status, rest], [200, { ok: true, emailed: false }]);
+  assert.match(link, /^https:\/\/apps\.inzite\.com\/audio\/key\/[A-Za-z0-9_-]{43}$/);
   assert.equal((await prisma.licence.findUniqueOrThrow({ where: { id: licenceId } })).keyEmailError, "Mailbox full");
 });
 

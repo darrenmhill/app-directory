@@ -72,9 +72,9 @@ export async function actOnPayment(id: string, action: "refund" | "send-key", ap
     const { licence } = payment;
     if (!licence) return refuse(409, "This payment has no licence");
     if (licence.isRevoked) return refuse(409, "This licence is revoked.");
-    const emailed = await reissueAndSend(licence.id, send);
-    if (emailed === null) return refuse(503, NO_LINKS);
-    return Response.json({ ok: true, emailed });
+    const made = await reissueAndSend(licence.id, send);
+    if (!made) return refuse(503, NO_LINKS);
+    return Response.json({ ok: true, ...made });
   }
 
   if (payment.status === "refunded") return refuse(409, "This payment is already refunded");

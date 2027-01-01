@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { showKey, type Shown } from "./actions";
+import type { Shown } from "./actions";
 
 const button = "rounded-full bg-accent px-6 py-3 font-semibold text-[#06181e] hover:bg-accent-hover disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent";
 const heading = "text-4xl font-bold tracking-tight";
@@ -18,8 +18,9 @@ export function Gone({ lostKey }: { lostKey: string }) {
   );
 }
 
-/** The key is kept only here, in the page, and is never in an address. */
-export function ShowKey({ token, purpose, appName, keyEnd, lostKey }: { token: string; purpose: "deliver" | "lost"; appName: string; keyEnd: string; lostKey: string }) {
+/** The key is kept only here, in the page, and is never in an address. `isPart` is for a page with a heading of its own. */
+export function ShowKey({ show: ask, purpose, appName, keyEnd, lostKey, isPart = false }: { show: () => Promise<Shown>; purpose: "deliver" | "lost"; appName: string; keyEnd: string; lostKey: string; isPart?: boolean }) {
+  const Heading = isPart ? "h2" : "h1";
   const [shown, setShown] = useState<Shown | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -29,7 +30,7 @@ export function ShowKey({ token, purpose, appName, keyEnd, lostKey }: { token: s
     setBusy(true);
     setError("");
     try {
-      setShown(await showKey(token));
+      setShown(await ask());
     } catch {
       setError("That didn’t work. Please try again.");
       setBusy(false);
@@ -49,7 +50,7 @@ export function ShowKey({ token, purpose, appName, keyEnd, lostKey }: { token: s
 
   return (
     <>
-      <h1 className={heading}>{purpose === "lost" ? "Make a new key" : `Your ${appName} key`}</h1>
+      <Heading className={heading}>{purpose === "lost" ? "Make a new key" : `Your ${appName} key`}</Heading>
       {shown ? (
         <div role="status" className="mt-6">
           <p className="overflow-x-auto rounded-lg bg-(--ia-field) px-4 py-3 font-mono text-lg ring-1 ring-(--ia-line-strong) select-all">{shown.key}</p>

@@ -5,7 +5,7 @@ import type Stripe from "stripe";
 
 import { apps } from "../src/lib/apps";
 import { check, issue } from "../src/lib/licensing";
-import { spendLink } from "../src/lib/licensing/key-link";
+import { hashToken, spendLink, viewPurchase } from "../src/lib/licensing/key-link";
 import { deliverKey, type Mailer } from "../src/lib/payments/key-email";
 import type { InvoiceFacts, SubscriptionFacts } from "../src/lib/payments/stripe";
 import { RENEWAL_MARGIN_DAYS } from "../src/lib/payments/interval";
@@ -36,7 +36,7 @@ const refunded = (amount_refunded: number, extra: object = {}) =>
   event("charge.refunded", { id: "ch_1", payment_intent: "pi_1", amount: 1199, amount_refunded, ...extra });
 
 const subFacts = (extra: Partial<SubscriptionFacts> = {}): SubscriptionFacts =>
-  ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
+  ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", claim: null, email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
 const invoiceFacts = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
   id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "invoice@example.com",
   amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd: y2028, refundedPence: 0, ...extra,
@@ -240,6 +240,46 @@ test("a key email that fails is recorded, and the licence stays", async (t) => {
   assert.equal(await deliverKey(l.id, "IA-AAAAA", async () => { throw new Error(); }), false);
   assert.equal((await licence()).keyEmailedAt, null);
   assert.ok((await licence()).keyEmailError);
+});
+
+test("the browser that bought can see the key, with or without the email", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const bought = "b".repeat(43), api = fakeStripe({ subscription: async () => subFacts({ claim: hashToken(bought) }), invoice: async () => invoiceFacts("in_1") });
+  assert.deepEqual(await viewPurchase(bought), { state: "waiting" });
+  // By the time the mail server is asked, the page can already show it.
+  let during = "";
+  await handleEvent(session(), api, async () => {
+    during = (await viewPurchase(bought)).state;
+    throw new Error("mail is down");
+  });
+  assert.equal(during, "ready");
+  await handleEvent(paid(), api, recorder().send);
+  assert.equal(await prisma.keyLink.count(), 2);
+  const made = (await spendLink(bought))!;
+  assert.ok("pass" in (await check({ app: apps.inziteaudio, device: "0".repeat(64), nonce: "abcdefghijklmnop", key: made.key })));
+  assert.deepEqual(await viewPurchase(bought), { state: "gone" });
+  assert.equal(await spendLink(bought), null);
+});
+
+test("a second purchase with the same claim still gets its key by email", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const claim = hashToken("b".repeat(43)), { sent, send } = recorder();
+  const api = fakeStripe({ subscription: async (id) => subFacts({ id, claim }) });
+  await handleEvent(session(), api, send);
+  await handleEvent(session({ subscription: "sub_2" }), api, send);
+  assert.equal(await prisma.licence.count(), 2);
+  assert.equal(sent.length, 2);
+  for (const [, mail] of sent) assert.ok(await spendLink(token(mail)));
+});
+
+test("a full refund ends the buyer's own link too", async () => {
+  const bought = "b".repeat(43), { send } = recorder();
+  const api = fakeStripe({ subscription: async () => subFacts({ claim: hashToken(bought) }), invoice: async () => invoiceFacts("in_1") });
+  await handleEvent(paid(), api, send);
+  await handleEvent(refunded(1199), api, send);
+  assert.equal((await viewPurchase(bought)).state, "gone");
+  assert.equal(await spendLink(bought), null);
+  await revokedNotices();
 });
 
 test("the key is still sent if the work after making the licence fails", async () => {

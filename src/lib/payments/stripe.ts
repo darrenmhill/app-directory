@@ -1,6 +1,6 @@
 // All Stripe access. Field paths used, from stripe 23.4.0 (API 2026-12-16.endive):
 // Subscription: id, status, cancel_at_period_end, cancel_at, metadata.app, customer (.id, .email),
-//   items.data[].current_period_end
+//   items.data[].current_period_end, metadata.claim
 // Invoice: id, parent.subscription_details.subscription, billing_reason, customer_email,
 //   customer_address.country, amount_paid, total_taxes[].amount, currency, lines.data[].period.end
 // Invoice's payment (not on the invoice): invoicePayments.list → data[].payment
@@ -10,7 +10,7 @@
 import Stripe from "stripe";
 
 export type Renewal = "active" | "cancelling" | "past_due" | "ended";
-export interface SubscriptionFacts { id: string; customerId: string; app: string | null; email: string; renewal: Renewal; periodEnd: Date }
+export interface SubscriptionFacts { id: string; customerId: string; app: string | null; /** The hash of the secret that the buyer's browser keeps. */ claim: string | null; email: string; renewal: Renewal; periodEnd: Date }
 export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date; refundedPence: number }
 export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
 export interface TaxQuote { taxPence: number; ratePercent: number }
@@ -45,6 +45,7 @@ export function subscriptionFacts(s: Stripe.Subscription): SubscriptionFacts {
     id: s.id,
     customerId: idOf(s.customer)!,
     app: s.metadata.app ?? null,
+    claim: /^[0-9a-f]{64}$/.test(s.metadata.claim ?? "") ? s.metadata.claim : null,
     email: (typeof s.customer === "object" && "email" in s.customer && s.customer.email) || "",
     renewal: renewalOf(s),
     periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),

@@ -115,7 +115,8 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 
 - On sale means: a price, a licence length Stripe can bill (1 to 365 days; 365 is billed as a year), `KEY_LINK_SECRET` and both Stripe secrets. Otherwise the buy page says not on sale yet. `/admin/apps` refuses a priced app with any other length
 - `pricePence` is **before VAT**. The buy and landing pages show the total for the visitor's country (`?country=`, then the `country` cookie, then the browser's language, then GB), from Stripe Tax, cached 24 hours (a failure: 5 minutes)
-- Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`. The webhook does the rest
+- Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`, which shows the key once in the browser that bought it. The webhook does the rest
+- That needs no email (`src/lib/payments/bought.ts`): the browser keeps a secret in the `__Host-bought` cookie, Stripe gets its hash as `metadata.claim`, and the webhook makes a second delivery link with that hash. The page looks again for a minute while Stripe's event is on its way
 - Checkout always turns Stripe's Managed Payments off: Inzite Ltd is the seller, with its own VAT number, terms and refunds
 - All Stripe access is in `src/lib/payments/stripe.ts`; tests use `tests/fake-stripe.ts`. A new price applies to new buyers only
 - Webhook `POST /api/stripe/webhook` (`src/lib/payments/webhook.ts`) is the only writer of payments. Events may repeat or arrive in any order. It answers 500, so Stripe retries, when the database or a Stripe call fails, not when an email does:
@@ -130,7 +131,8 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 ### Key links
 
 - **A licence key is never sent by email.** Emails carry a one-time link to `<app>/key/<token>`, where a button shows the key once (looking does nothing, as mail scanners open links). Notices name only its last 5 characters
-- Delivery links (purchase, Send key again, admin New key) work for 72 hours and hold the key encrypted with `KEY_LINK_SECRET` until it is shown or replaced (an expired, unopened one keeps it). Only the token's hash is stored
+- Delivery links (purchase, thank-you page, Send key again, admin New key) work for 72 hours and hold the key encrypted with `KEY_LINK_SECRET` until it is shown or replaced (an expired, unopened one keeps it). Only the token's hash is stored
+- Admin New key and Send key again also show the admin the link, to pass on when an email doesn't arrive
 - Losing or changing `KEY_LINK_SECRET` only breaks delivery links not yet opened: use New key to send another. Licences and keys already shown go on working
 - Without it: nothing is on sale, lost-key requests are refused, New key and Send key again keep the old key and answer 503, and a purchase that still arrives records the failed email
 - Lost key: the form at `<path>/support` → `POST /api/apps/<slug>/lost-key` (3 an hour per address and per visitor, the same answer for any address) emails a 1-hour link for each live licence. Its button makes the new key
