@@ -17,11 +17,14 @@ import Stripe from "stripe";
 
 export type Renewal = "active" | "cancelling" | "past_due" | "ended";
 export interface SubscriptionFacts { id: string; customerId: string; app: string | null; email: string; renewal: Renewal; periodEnd: Date }
-export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date; refundedPence: number }
+export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: PaymentKind; periodEnd: Date; refundedPence: number }
 export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
 export interface TaxQuote { taxPence: number; ratePercent: number }
 
-export type PlanStatus = "trialing" | Renewal;
+/** What a payment was for: the first period, a later one, or a change charged pro rata (a plan's upgrade or added seats). */
+export type PaymentKind = "new" | "renewal" | "change";
+/** `incomplete`: the first payment hasn't gone through, so it isn't a subscription yet. */
+export type PlanStatus = "trialing" | "incomplete" | Renewal;
 export type PlanInterval = "month" | "year";
 export interface PlanSubscriptionFacts {
   id: string; customerId: string; app: string | null; kind: string | null; account: string | null; email: string;
@@ -116,7 +119,7 @@ export function planSubscriptionFacts(s: Stripe.Subscription): PlanSubscriptionF
     kind: s.metadata.kind ?? null,
     account: s.metadata.account ?? null,
     email: (typeof s.customer === "object" && "email" in s.customer && s.customer.email) || "",
-    status: renewal === "active" && s.status === "trialing" ? "trialing" : renewal,
+    status: s.status === "incomplete" ? "incomplete" : renewal === "active" && s.status === "trialing" ? "trialing" : renewal,
     tier: s.metadata.tier ?? null,
     ...planItemFacts(s.items.data),
     periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
@@ -146,6 +149,13 @@ export function chargeFacts(c: Stripe.Charge): ChargeFacts {
   return { id: c.id, paymentIntentId: idOf(c.payment_intent), amountPence: c.amount, refundedPence: c.amount_refunded };
 }
 
+/** From the invoice's `billing_reason`. Anything else (a manual invoice, say) counts as a renewal, as it always has. */
+function paymentKind(reason: Stripe.Invoice.BillingReason | null): PaymentKind {
+  if (reason === "subscription_create") return "new";
+  if (reason === "subscription_update") return "change";
+  return "renewal";
+}
+
 /** `payment` is how the invoice was paid, with its payment intent's charge, or its charge, expanded. */
 export function invoiceFacts(invoice: Stripe.Invoice, payment: Stripe.InvoicePayment.Payment | undefined): InvoiceFacts {
   const intent = payment?.payment_intent;
@@ -160,7 +170,7 @@ export function invoiceFacts(invoice: Stripe.Invoice, payment: Stripe.InvoicePay
     taxPence: (invoice.total_taxes ?? []).reduce((sum, tax) => sum + tax.amount, 0),
     country: invoice.customer_address?.country ?? "",
     currency: invoice.currency,
-    kind: invoice.billing_reason === "subscription_create" ? "new" : "renewal",
+    kind: paymentKind(invoice.billing_reason),
     // The line's period is what was paid for; invoice.period_end is not.
     periodEnd: date(Math.max(...invoice.lines.data.map((line) => line.period.end))),
     refundedPence: typeof charge === "object" ? (charge?.amount_refunded ?? 0) : 0,

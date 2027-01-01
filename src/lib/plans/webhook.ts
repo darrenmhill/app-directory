@@ -26,74 +26,79 @@ const WHILE_STRIPE_IS_ASKED = { timeout: 20_000 };
  * locked, so that an answer read before a change can't be stored after it.
  *
  * Of two live subscriptions for one organisation (two Checkouts opened before either was paid)
- * the older, by Stripe's `created`, is kept; the newer is cancelled, and its payments refunded.
- * Answers null for the newer one, as for a subscription that isn't a plan's. Throws if Stripe or
- * the database fails.
+ * the older, by Stripe's `created`, is kept. The newer is cancelled, its payments refunded, and
+ * it is stored as ended with `duplicateOf` (`duplicate: true`).
+ *
+ * Answers a null ID for a subscription that isn't a plan's, and for one whose first payment
+ * hasn't gone through (`incomplete`): it isn't stored until it has. Throws if Stripe or the
+ * database fails.
  */
-async function syncPlan(subscriptionId: string, api: StripeApi, fallbackEmail = "", ended = false): Promise<{ id: string | null; facts: PlanSubscriptionFacts }> {
+async function syncPlan(subscriptionId: string, api: StripeApi, fallbackEmail = "", ended = false): Promise<{ id: string | null; duplicate: boolean; facts: PlanSubscriptionFacts }> {
   const result = await prisma.$transaction(async (tx) => {
     await lockSubscription(tx, subscriptionId);
     const facts = await api.planSubscription(subscriptionId);
     if (!checked(facts)) {
       console.warn(`Stripe subscription ${subscriptionId} is not a plan this site sells (app ${facts.app}, kind ${facts.kind}, account ${facts.account}): ignored`);
-      return { id: null, facts };
+      return { id: null, duplicate: false, facts };
     }
     // Final, whatever Stripe answers.
     if (ended) facts.status = "ended";
+    if (facts.status === "incomplete") return { id: null, duplicate: false, facts };
     const pending = facts.scheduleId && facts.status !== "ended" ? await api.planSchedule(facts.scheduleId) : null;
     const email = facts.email || fallbackEmail;
 
     await lockOrganisation(tx, facts.app, facts.account);
-    const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: subscriptionId }, select: { id: true } });
+    const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: subscriptionId }, select: { duplicateOf: true } });
+    if (stored?.duplicateOf) return { id: await recordPlan(facts, pending, email, tx), duplicate: true, facts };
     const live = stored ? null : await tx.planSubscription.findFirst({ where: { app: facts.app, account: facts.account, status: { not: "ended" } } });
-    if (live && (await api.planSubscription(live.stripeSubscriptionId)).created > facts.created) {
-      // The stored one is the newer: it is cancelled and refunded first, so that a failure leaves it as it was.
-      console.warn(`Stripe subscription ${live.stripeSubscriptionId} is a second one for ${facts.app} organisation ${facts.account}, newer than ${subscriptionId}: cancelled and refunded, and replaced by it`);
-      await api.cancelNow(live.stripeSubscriptionId);
-      const paid = await tx.payment.findMany({ where: { planSubscriptionId: live.id, stripePaymentIntentId: { not: null } } });
-      for (const payment of paid) if (payment.amountPence > payment.refundedPence) await api.refund(payment.stripePaymentIntentId!);
-      return { id: await recordPlan(facts, pending, email, tx, live.id), facts };
+    if (!live) return { id: await recordPlan(facts, pending, email, tx), duplicate: false, facts };
+
+    if ((await api.planSubscription(live.stripeSubscriptionId)).created <= facts.created) {
+      console.warn(`Stripe subscription ${subscriptionId} is a second one for ${facts.app} organisation ${facts.account}: cancelled, and its payments refunded`);
+      return { id: await recordPlan(facts, pending, email, tx, { duplicateOf: live.id }), duplicate: true, facts };
     }
-    return { id: await recordPlan(facts, pending, email, tx), facts };
+    // The stored one is the newer: it is cancelled and refunded first, so that a failure leaves it as it was.
+    console.warn(`Stripe subscription ${live.stripeSubscriptionId} is a second one for ${facts.app} organisation ${facts.account}, newer than ${subscriptionId}: cancelled and its payments refunded`);
+    await api.cancelNow(live.stripeSubscriptionId);
+    const paid = await tx.payment.findMany({ where: { planSubscriptionId: live.id, stripePaymentIntentId: { not: null } } });
+    for (const payment of paid) if (payment.amountPence > payment.refundedPence) await api.refund(payment.stripePaymentIntentId!);
+    return { id: await recordPlan(facts, pending, email, tx, { replacing: live.id }), duplicate: false, facts };
   }, WHILE_STRIPE_IS_ASKED);
 
-  const { id, facts } = result;
-  if (id === null && checked(facts)) {
-    console.warn(`Stripe subscription ${subscriptionId} is a second one for ${facts.app} organisation ${facts.account}: cancelled, and not stored; a payment for it is refunded`);
-    if (facts.status !== "ended") await api.cancelNow(subscriptionId);
-  }
+  // Done again on every event for it until Stripe says it has ended.
+  if (result.duplicate && result.facts.status !== "ended") await api.cancelNow(subscriptionId);
   return result;
 }
 
 async function invoicePaid(object: Stripe.Invoice, api: StripeApi) {
   const invoice = await api.invoice(object);
   if (!invoice.subscriptionId) return;
-  const { id, facts } = await syncPlan(invoice.subscriptionId, api, invoice.email);
-  if (!id) {
-    // A second subscription gets its money back, once.
-    const duplicate = checked(facts);
-    if (duplicate && invoice.paymentIntentId && invoice.amountPence > invoice.refundedPence) await api.refund(invoice.paymentIntentId);
-    return;
-  }
+  const { id, duplicate } = await syncPlan(invoice.subscriptionId, api, invoice.email);
+  if (!id) return;
   // A trial's invoice is for nothing, and isn't income.
-  if (invoice.amountPence <= 0) return;
-  const sub = await prisma.planSubscription.findUniqueOrThrow({ where: { id }, select: { app: true, email: true } });
-  await prisma.payment.createMany({
-    data: {
-      app: sub.app,
-      planSubscriptionId: id,
-      stripeInvoiceId: invoice.id,
-      stripePaymentIntentId: invoice.paymentIntentId,
-      stripeChargeId: invoice.chargeId,
-      email: sub.email || invoice.email,
-      amountPence: invoice.amountPence,
-      taxPence: invoice.taxPence,
-      country: invoice.country,
-      currency: invoice.currency,
-      kind: invoice.kind,
-    },
-    skipDuplicates: true,
-  });
+  if (invoice.amountPence > 0) {
+    const sub = await prisma.planSubscription.findUniqueOrThrow({ where: { id }, select: { app: true, email: true } });
+    // After a trial the first charge is a cycle's, but it is the first payment.
+    const earlier = await prisma.payment.count({ where: { planSubscriptionId: id, amountPence: { gt: 0 }, NOT: { stripeInvoiceId: invoice.id } } });
+    await prisma.payment.createMany({
+      data: {
+        app: sub.app,
+        planSubscriptionId: id,
+        stripeInvoiceId: invoice.id,
+        stripePaymentIntentId: invoice.paymentIntentId,
+        stripeChargeId: invoice.chargeId,
+        email: sub.email || invoice.email,
+        amountPence: invoice.amountPence,
+        taxPence: invoice.taxPence,
+        country: invoice.country,
+        currency: invoice.currency,
+        kind: invoice.kind === "renewal" && earlier === 0 ? "new" : invoice.kind,
+      },
+      skipDuplicates: true,
+    });
+  }
+  // A second subscription gets its money back, once.
+  if (duplicate && invoice.paymentIntentId && invoice.amountPence > invoice.refundedPence) await api.refund(invoice.paymentIntentId);
   // A refund that came before this row was dropped, so it is applied now.
   if (invoice.refundedPence > 0) await chargeRefunded({ id: invoice.chargeId, paymentIntentId: invoice.paymentIntentId, refundedPence: invoice.refundedPence });
 }
@@ -109,7 +114,7 @@ async function chargeRefunded(charge: Pick<ChargeFacts, "paymentIntentId" | "ref
 }
 
 /** The payment of a plan that a charge is for, found by the charge or its payment intent. */
-export async function planPayment(charge: { id: string | null; paymentIntentId: string | null }) {
+async function planPayment(charge: { id: string | null; paymentIntentId: string | null }) {
   const where = { planSubscriptionId: { not: null } };
   return (
     (charge.id ? await prisma.payment.findFirst({ where: { ...where, stripeChargeId: charge.id } }) : null) ??

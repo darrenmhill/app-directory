@@ -127,7 +127,7 @@ export default function PaymentsPage() {
                     </td>
                     <td className="px-3 py-3 tabular-nums">{money(p.taxPence)}</td>
                     <td className="px-3 py-3">{p.country || "—"}</td>
-                    <td className="px-3 py-3">{p.kind === "new" ? "New" : "Renewal"}</td>
+                    <td className="px-3 py-3">{p.kind === "new" ? "New" : p.kind === "change" ? "Change" : "Renewal"}</td>
                     <td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${colour}`}>{word}</span></td>
                     <td className="px-3 py-3 tabular-nums">{p.licence ? <Link href="/admin/licences" className="underline">…{p.licence.keyEnd}</Link> : "—"}</td>
                     <td className="px-3 py-3">{keyEmail(p.licence)}</td>

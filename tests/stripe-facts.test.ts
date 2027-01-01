@@ -69,6 +69,14 @@ test("a paid invoice is read with what has already been refunded from its charge
   assert.deepEqual([direct.paymentIntentId, direct.chargeId, direct.refundedPence], [null, "ch_1", 500]);
 });
 
+test("an invoice's kind follows its billing reason: new, a pro rata change, or a renewal", () => {
+  const kind = (billing_reason: string | null) =>
+    invoiceFacts({ id: "in_1", billing_reason, lines: { data: [{ period: { end: periodEnd } }] } } as unknown as Stripe.Invoice, undefined).kind;
+  assert.equal(kind("subscription_create"), "new");
+  assert.equal(kind("subscription_update"), "change");
+  for (const reason of ["subscription_cycle", "manual", null]) assert.equal(kind(reason), "renewal", String(reason));
+});
+
 test("dashboard links go to test mode with a test key", () => {
   for (const key of ["sk_test_x", "rk_test_x"]) {
     process.env.STRIPE_SECRET_KEY = key;
@@ -160,6 +168,9 @@ test("a plan's status adds trialing to the renewal states", () => {
   assert.equal(status({ cancel_at_period_end: true }), "cancelling");
   assert.equal(status({ status: "past_due" }), "past_due");
   assert.equal(status({ status: "canceled" }), "ended");
+  // Its first payment hasn't gone through: not yet a subscription, not past due.
+  assert.equal(status({ status: "incomplete" }), "incomplete");
+  assert.equal(status({ status: "incomplete_expired" }), "ended");
 });
 
 test("extra seats are the quantity of the extra item, marked on the item or its product", () => {

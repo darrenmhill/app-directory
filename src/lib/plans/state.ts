@@ -28,7 +28,7 @@ const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
 /**
  * `plan` is the subscription's tier, `pendingPlan` the tier it moves to (null when it stays).
- * Without its plan row a tier counts no included users. Each pending field is null when that
+ * (`recordPlan` never passes null: a tier missing from the plans table is an error.) Each pending field is null when that
  * part doesn't change.
  */
 export function planState(sub: StateFields, plan: Plan | null, pendingPlan: Plan | null): PlanState {
@@ -88,15 +88,27 @@ export const lockOrganisation = (tx: Prisma.TransactionClient, app: string, acco
 
 const same = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b);
 
+/** Throws when a tier isn't in the plans table, so that Stripe sends the event again and the log shows why. */
+async function findTier(tx: Prisma.TransactionClient, sub: PlanSubscription, tier: string): Promise<Plan> {
+  const plan = await tx.plan.findUnique({ where: { app_tier: { app: sub.app, tier } } });
+  if (!plan) throw new Error(`Plan ${sub.app}/${tier} of Stripe subscription ${sub.stripeSubscriptionId} is not in the plans table: add it at /admin/apps`);
+  return plan;
+}
+
 async function notify(tx: Prisma.TransactionClient, sub: PlanSubscription) {
-  const [plan, pendingPlan] = await Promise.all([
-    tx.plan.findUnique({ where: { app_tier: { app: sub.app, tier: sub.tier } } }),
-    sub.pendingTier ? tx.plan.findUnique({ where: { app_tier: { app: sub.app, tier: sub.pendingTier } } }) : null,
-  ]);
-  if (!plan) console.warn(`Plan ${sub.app}/${sub.tier} of ${sub.stripeSubscriptionId} is not in the plans table: it counts no included users`);
+  const plan = await findTier(tx, sub, sub.tier);
+  const pendingPlan = sub.pendingTier ? await findTier(tx, sub, sub.pendingTier) : null;
   // The signature is made when it is sent, over exactly this text.
   const body = JSON.stringify(planState(sub, plan, pendingPlan));
   await tx.planNotice.create({ data: { app: sub.app, account: sub.account, version: sub.version, body, nextAttemptAt: new Date() } });
+}
+
+/** How a subscription is to be stored, when it is one of two live ones for an organisation. */
+export interface Second {
+  /** This one is the newer, cancelled and refunded: the row of the one that is kept. */
+  duplicateOf?: string;
+  /** This one is the older: the row of the newer one, stored first, which is ended and marked as this one's second. */
+  replacing?: string;
 }
 
 /**
@@ -106,66 +118,62 @@ async function notify(tx: Prisma.TransactionClient, sub: PlanSubscription) {
  *
  * - No change: nothing is written.
  * - Ended stays ended, whatever an older answer from Stripe says.
- * - A second live subscription for the organisation is not stored: answers null, and the caller
- *   cancels it. The caller decides first which of the two is older (Stripe's `created`): when the
- *   one being stored is, it passes `replacing`, the row of the newer one, which it takes over.
- *   (Once the organisation has no live subscription, a late event for one that was cancelled as
- *   a second one is stored like any other, as ended: the organisation has ended already.)
+ * - Of two live subscriptions for one organisation the caller decides which is kept (`second`).
+ *   The other is stored as ended with `duplicateOf` set, whatever Stripe says of it later, and the
+ *   app never hears of it. Without `second`, a subscription that meets another live one is
+ *   stored as its second.
  * - Versions rise across an organisation's subscriptions, so the app never takes a new
  *   subscription's first notice for an old one. Only its current subscription (the live one,
- *   or else the newest) tells the app anything.
+ *   or else the newest that isn't a second) tells the app anything.
+ * - A subscription first seen already ended, for an organisation that has had one before, is
+ *   stored without a notice: the app was told the last one ended.
  *
- * Answers the stored row's ID, or null for a second subscription.
+ * Answers the stored row's ID.
  */
-export async function recordPlan(
-  facts: PlanFacts,
-  pending: PlanScheduleFacts | null,
-  email: string,
-  tx: Prisma.TransactionClient,
-  replacing?: string,
-): Promise<string | null> {
+export async function recordPlan(facts: PlanFacts, pending: PlanScheduleFacts | null, email: string, tx: Prisma.TransactionClient, second: Second = {}): Promise<string> {
   const { app, account } = facts;
   await lockOrganisation(tx, app, account);
 
-  if (replacing) {
-    const sub = await tx.planSubscription.update({
-      where: { id: replacing },
-      data: {
-        stripeSubscriptionId: facts.id,
-        stripeCustomerId: facts.customerId,
-        ...(email ? { email } : {}),
-        ...stateOf(facts, pending),
-        version: { increment: 1 },
-      },
-    });
-    await notify(tx, sub);
+  const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: facts.id } });
+  const details = {
+    ...(email && email !== stored?.email ? { email } : {}),
+    ...(facts.customerId !== stored?.stripeCustomerId ? { stripeCustomerId: facts.customerId } : {}),
+  };
+  if (second.replacing) {
+    await tx.planSubscription.update({ where: { id: second.replacing }, data: { status: "ended", pendingTier: null, pendingInterval: null, pendingExtraSeats: null, pendingFrom: null } });
+  }
+  const live = await tx.planSubscription.findFirst({ where: { app, account, status: { not: "ended" }, NOT: { stripeSubscriptionId: facts.id } }, select: { id: true } });
+
+  const duplicateOf = second.duplicateOf ?? stored?.duplicateOf ?? (!stored && live ? live.id : null);
+  if (duplicateOf) {
+    // Kept as Stripe has it, but ended from the start: it is cancelled.
+    const data = { ...details, ...stateOf({ ...facts, status: "ended" }, null), duplicateOf };
+    if (stored) return (await tx.planSubscription.update({ where: { id: stored.id }, data })).id;
+    const sub = await tx.planSubscription.create({ data: { app, account, email, stripeCustomerId: facts.customerId, stripeSubscriptionId: facts.id, ...data, version: 0 } });
     return sub.id;
   }
 
-  const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: facts.id } });
-  const live = await tx.planSubscription.findFirst({ where: { app, account, status: { not: "ended" } }, select: { id: true } });
   // An older answer from Stripe never brings an ended subscription, or a change waiting in it, back.
   const state = stateOf(stored?.status === "ended" ? { ...facts, status: "ended" } : facts, pending);
 
   if (!stored) {
-    if (live) return null;
     const { _max } = await tx.planSubscription.aggregate({ where: { app, account }, _max: { version: true } });
     const sub = await tx.planSubscription.create({
       data: { app, account, email, stripeCustomerId: facts.customerId, stripeSubscriptionId: facts.id, ...state, version: (_max.version ?? 0) + 1 },
     });
-    await notify(tx, sub);
+    if (second.replacing) await tx.planSubscription.update({ where: { id: second.replacing }, data: { duplicateOf: sub.id } });
+    if (state.status !== "ended" || _max.version === null) await notify(tx, sub);
     return sub.id;
   }
 
   const changed = (Object.keys(state) as (keyof typeof state)[]).some((field) => !same(stored[field], state[field]));
-  const details = { ...(email && email !== stored.email ? { email } : {}), ...(facts.customerId !== stored.stripeCustomerId ? { stripeCustomerId: facts.customerId } : {}) };
   if (!changed) {
     if (Object.keys(details).length) await tx.planSubscription.update({ where: { id: stored.id }, data: details });
     return stored.id;
   }
 
-  const newest = await tx.planSubscription.findFirst({ where: { app, account }, orderBy: { createdAt: "desc" }, select: { id: true } });
-  const isCurrent = live ? live.id === stored.id : newest?.id === stored.id;
+  const newest = await tx.planSubscription.findFirst({ where: { app, account, duplicateOf: null }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  const isCurrent = stored.status !== "ended" || (!live && newest?.id === stored.id);
   if (!isCurrent) {
     await tx.planSubscription.update({ where: { id: stored.id }, data: { ...details, ...state } });
     return stored.id;

@@ -5,7 +5,7 @@ import type Stripe from "stripe";
 import { findApp, findLicenceApp } from "../apps";
 import { issue } from "../licensing";
 import { revoke } from "../licensing/notices";
-import { handlePlanEvent, planPayment } from "../plans/webhook";
+import { handlePlanEvent } from "../plans/webhook";
 import { prisma } from "../prisma";
 import { RENEWAL_MARGIN_DAYS } from "./interval";
 import { deliverKey, type SendKey } from "./key-email";
@@ -122,14 +122,24 @@ async function chargeRefunded(charge: Refund, api: StripeApi, send: SendKey) {
   if (stripeSubscriptionId) await api.cancelNow(stripeSubscriptionId);
 }
 
+/** Found as the licence code finds it: by the charge, then by its payment intent. */
+async function recordedPayment(charge: Pick<ChargeFacts, "id" | "paymentIntentId">) {
+  const select = { app: true, planSubscriptionId: true };
+  return (
+    (charge.id ? await prisma.payment.findFirst({ where: { stripeChargeId: charge.id }, select }) : null) ??
+    (charge.paymentIntentId ? await prisma.payment.findFirst({ where: { stripePaymentIntentId: charge.paymentIntentId }, select }) : null)
+  );
+}
+
 type Marks = { app: string | null; kind: string | null };
 const marksOf = (metadata: Stripe.Metadata | null | undefined): Marks => ({ app: metadata?.app ?? null, kind: metadata?.kind ?? null });
 
 /**
  * The app and kind (licence or plan) the event is for, from the metadata this site put on the
  * session and the subscription. Sessions made before kinds existed have none: they are licences.
+ * Null when the event is about nothing here.
  */
-async function marks(event: Stripe.Event, api: StripeApi): Promise<Marks> {
+async function marks(event: Stripe.Event, api: StripeApi): Promise<Marks | null> {
   switch (event.type) {
     case "checkout.session.completed":
     case "customer.subscription.updated":
@@ -143,9 +153,13 @@ async function marks(event: Stripe.Event, api: StripeApi): Promise<Marks> {
       const subscriptionId = idOf(details?.subscription);
       return subscriptionId ? { app: (await api.subscription(subscriptionId)).app, kind: null } : { app: null, kind: null };
     }
-    case "charge.refunded":
-      // A refund is of a payment this site has recorded.
-      return (await planPayment(chargeFacts(event.data.object))) ? { app: null, kind: "plan" } : { app: null, kind: null };
+    case "charge.refunded": {
+      // A refund is of a payment this site has recorded. With none yet there is nothing to do for
+      // either kind: invoice.paid applies the refund when it records the payment.
+      const payment = await recordedPayment(chargeFacts(event.data.object));
+      if (!payment) return null;
+      return { app: payment.app, kind: payment.planSubscriptionId ? "plan" : "licence" };
+    }
     default:
       return { app: null, kind: null };
   }
@@ -153,7 +167,9 @@ async function marks(event: Stripe.Event, api: StripeApi): Promise<Marks> {
 
 /** Throws when the work couldn't be done, so that Stripe sends the event again. */
 export async function handleEvent(event: Stripe.Event, api: StripeApi, send: SendKey): Promise<void> {
-  const { app, kind } = await marks(event, api);
+  const marked = await marks(event, api);
+  if (!marked) return;
+  const { app, kind } = marked;
   const planApp = findApp(app)?.kind === "plan";
   // The plan handlers check for themselves, with Stripe, that the subscription is a plan's.
   if (kind === "plan" || (kind === null && planApp)) return handlePlanEvent(event, api);

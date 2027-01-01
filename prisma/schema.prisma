@@ -138,7 +138,7 @@ model Payment {
   country               String
   refundedPence         Int      @default(0)
   currency              String
-  // new or renewal
+  // new, renewal or change (a plan's upgrade or added seats, charged pro rata)
   kind                  String
   // Set instead of licenceId for a payment of a plan
   planSubscriptionId    String?
@@ -273,6 +273,9 @@ model PlanSubscription {
   pendingExtraSeats    Int?
   pendingFrom          DateTime?
   lockedAt             DateTime?
+  // Set on a second subscription for the organisation, cancelled and refunded: the ID of the row
+  // that is kept. The app is never told of it
+  duplicateOf          String?
   // Rises with each change, so that the app can drop an older message
   version              Int       @default(1)
   createdAt            DateTime  @default(now())
