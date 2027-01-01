@@ -41,7 +41,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
       <section id="buy" className="scroll-mt-6">
       {onSale ? (
         <>
-          <CountryPrice app={app} query={country} firstPence={code?.firstPence} />
+          <CountryPrice app={app} query={country} firstPence={code?.firstPence} renews={code?.renews} />
           {code ? (
             <p role="status" className="mt-4 text-sm">Code <strong>{code.code}</strong> is applied. <Link href="?#buy" className="text-(--ia-accent) underline underline-offset-4">Remove it</Link></p>
           ) : (
@@ -54,7 +54,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
           {/* Here and not at the top, as applying a code scrolls to #buy. */}
           {problem === "code" && <p role="alert" className="mt-3 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems.code}</p>}
           <p className="mt-6 leading-relaxed text-(--ia-soft)">
-            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at {code?.coupon ? "the full price" : "this price"} until you cancel. You can cancel at any time.
+            {code && !code.renews ? `Ends after ${term}. It doesn’t renew, and nothing more is charged.` : <>Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at {code?.coupon ? "the full price" : "this price"} until you cancel. You can cancel at any time.</>}
           </p>
           <form method="post" action={`/api/apps/${app.slug}/checkout`} className="mt-4">
             {code && <input type="hidden" name="code" value={code.code} />}
@@ -62,7 +62,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
               <input type="checkbox" name="consent" value="yes" required className="mt-1.5 size-4 accent-(--ia-accent)" />
               I want InziteAudio now, and I understand I then lose the 14-day right to cancel.
             </label>
-            <button type="submit" className="mt-6 cursor-pointer rounded-full bg-accent px-7 py-3.5 text-lg font-semibold text-[#06181e] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">Buy</button>
+            <button type="submit" className="mt-6 cursor-pointer rounded-full bg-accent px-7 py-3.5 text-lg font-semibold text-[#06181e] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">{/* One that renews is paid for later. */ code?.firstPence === 0 && !code.renews ? "Get it free" : "Buy"}</button>
           </form>
         </>
       ) : (

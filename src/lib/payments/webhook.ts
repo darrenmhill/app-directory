@@ -63,26 +63,36 @@ async function ourSubscription(id: string, api: StripeApi) {
   return app ? { ...sub, app: app.slug } : null;
 }
 
+/** An offer that ends after its first period: stopped before the buyer is told when it renews. */
+async function applyOffer(sub: SubscriptionFacts & { app: string }, api: StripeApi) {
+  const offer = sub.offer ? await prisma.offer.findUnique({ where: { id: sub.offer } }) : null;
+  if (offer && sub.place) await prisma.offerPlace.updateMany({ where: { id: sub.place, offerId: offer.id }, data: { isPaid: true } });
+  if (!offer || offer.renews || sub.renewal !== "active") return { sub, offerId: offer?.id };
+  await api.stopRenewal(sub.id);
+  return { sub: { ...sub, renewal: "cancelling" as const }, offerId: offer.id };
+}
+
 async function checkoutCompleted(session: Stripe.Checkout.Session, api: StripeApi, send: SendKey) {
   const subscriptionId = idOf(session.subscription);
-  if (session.mode !== "subscription" || session.payment_status !== "paid" || !subscriptionId) return;
-  const sub = await ourSubscription(subscriptionId, api);
+  if (session.mode !== "subscription" || session.payment_status === "unpaid" || !subscriptionId) return;
+  const ours = await ourSubscription(subscriptionId, api);
   // Past due means a later period has begun unpaid. The first invoice says what was paid for.
-  if (!sub || sub.renewal === "past_due") return;
+  if (!ours || ours.renewal === "past_due") return;
+  const { sub } = await applyOffer(ours, api);
   await ensureLicence(sub, sub.email || session.customer_details?.email || "", sub.periodEnd, send);
 }
 
 async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey) {
   const invoice = await api.invoice(object);
   if (!invoice.subscriptionId) return;
-  const sub = await ourSubscription(invoice.subscriptionId, api);
-  if (!sub) return;
+  const ours = await ourSubscription(invoice.subscriptionId, api);
+  if (!ours) return;
+  // An offer is for the first payment too.
+  const { sub, offerId } = invoice.kind === "new" ? await applyOffer(ours, api) : { sub: ours };
   const email = sub.email || invoice.email;
   const licenceId = await ensureLicence(sub, email, invoice.periodEnd, send);
   // Partners earn on the first payment only.
   const partner = invoice.kind === "new" && sub.partner && (await prisma.partner.count({ where: { id: sub.partner.id } })) ? sub.partner : null;
-  // An offer is for the first payment too, which ends it.
-  const offerId = invoice.kind === "new" && sub.offer && (await prisma.offer.count({ where: { id: sub.offer } })) ? sub.offer : null;
   // One row for each invoice: a repeat of the event is skipped.
   await prisma.payment.createMany({
     data: {

@@ -14,9 +14,9 @@ import type { StripeApi } from "./stripe";
 const MAX_BODY_BYTES = 2048;
 
 /** What Checkout is asked for. The app needs a price, and a licence length that Stripe can bill. `claim` is the hash of the browser's secret. */
-export function checkoutParams(app: AppInfo, consentAt: Date, claim: string, code: Code | null = null): Stripe.Checkout.SessionCreateParams {
+export function checkoutParams(app: AppInfo, consentAt: Date, claim: string, code: Code | null = null, place?: string): Stripe.Checkout.SessionCreateParams {
   // Kept on the subscription too, which is what later events read.
-  const metadata = { app: app.slug, kind: "licence", consentAt: consentAt.toISOString(), claim, ...code?.marks };
+  const metadata = { app: app.slug, kind: "licence", consentAt: consentAt.toISOString(), claim, ...code?.marks, ...(place ? { place } : {}) };
   return {
     mode: "subscription",
     line_items: [
@@ -36,6 +36,10 @@ export function checkoutParams(app: AppInfo, consentAt: Date, claim: string, cod
     managed_payments: { enabled: false },
     ...(code?.coupon ? { discounts: [{ coupon: code.coupon }] } : {}),
     billing_address_collection: "required",
+    // Free, and never billed after: nothing to take a card for.
+    ...(code && code.firstPence === 0 && !code.renews ? { payment_method_collection: "if_required" as const } : {}),
+    // So that an offer's place isn't held for a day, or paid long after its last one.
+    ...(code?.offerId ? { expires_at: Math.floor(consentAt.getTime() / 1000) + 3600 } : {}),
     metadata,
     subscription_data: { metadata },
     success_url: `${appUrl(app)}/buy/thanks`,
@@ -70,8 +74,8 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
 
   try {
     const token = await boughtToken(request);
-    const params = checkoutParams(app, new Date(), hashToken(token), code);
-    const url = code?.offerId ? await offerCheckout(code.offerId, params, api) : await api.checkout(params);
+    const params = (place?: string) => checkoutParams(app, new Date(), hashToken(token), code, place);
+    const url = code?.offerId ? await offerCheckout(code.offerId, params, api) : await api.checkout(params());
     if (!url) return seeOther(`${appUrl(app)}/buy?problem=code`);
     return seeOther(url, { "Set-Cookie": boughtCookie(token) });
   } catch (err) {

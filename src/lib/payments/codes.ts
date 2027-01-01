@@ -1,6 +1,6 @@
-// What a code does at the checkout, whoever gave it: a partner's, or an offer for one person.
+// What a code does at the checkout, whoever gave it: a partner's, or an offer.
 import type { AppInfo } from "../apps";
-import { findOffer, firstPence } from "./offers";
+import { findOffer } from "./offers";
 import { couponFor, discounted } from "./partner-terms";
 import { findPartner } from "./partners";
 
@@ -12,8 +12,10 @@ export interface Code {
   coupon: string | null;
   /** Kept on the subscription, for the first payment's record. */
   marks: Record<string, string>;
-  /** The offer it is, which only one buyer may pay for. */
+  /** The offer it is, which only so many buyers may use. */
   offerId?: string;
+  /** False when it ends after the first period, with nothing more to pay. */
+  renews: boolean;
 }
 
 /** What the code does for this app, or null if it isn't known or has ended. The app needs a price. */
@@ -24,11 +26,12 @@ export async function findCode(typed: unknown, app: AppInfo): Promise<Code | nul
     const first = discounted(price, partner.discountPercent);
     // The share is in pence and before VAT, so that the buyer's country and currency don't change it.
     const marks = { partner: partner.id, partnerShare: String(Math.round((first * partner.sharePercent) / 100)) };
-    return { code: partner.code, firstPence: first, coupon: partner.discountPercent ? couponFor(partner.discountPercent) : null, marks };
+    return { code: partner.code, firstPence: first, coupon: partner.discountPercent ? couponFor(partner.discountPercent) : null, marks, renews: true };
   }
   const offer = await findOffer(typed, app.slug);
   if (!offer) return null;
-  const off = Math.max(0, price - firstPence);
+  const off = Math.max(0, price - offer.firstPence);
   // Named by what it takes off: after a change of price there is none until it is made, and never a wrong sum.
-  return { code: offer.code, firstPence: price - off, coupon: off ? `first-payment-minus-${off}` : null, marks: { offer: offer.id }, offerId: offer.id };
+  const coupon = offer.firstPence === 0 ? couponFor(100) : off ? `first-payment-minus-${off}` : null;
+  return { code: offer.code, firstPence: price - off, coupon, marks: { offer: offer.id }, offerId: offer.id, renews: offer.renews };
 }

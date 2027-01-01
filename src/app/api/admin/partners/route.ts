@@ -30,6 +30,7 @@ export async function POST(request: NextRequest) {
   if (!(await verifyAdmin())) return no("Unauthorized", 401);
   const parsed = fresh.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return no("Please check what you entered. A code has 3 to 30 letters, numbers or hyphens.", 400);
+  if (await prisma.offer.count({ where: { code: parsed.data.code } })) return no("An offer has that code.", 409);
   try {
     const { id } = await prisma.partner.create({ data: { ...parsed.data, pageToken: randomBytes(32).toString("base64url") } });
     return NextResponse.json({ ok: true, id });

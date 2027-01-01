@@ -138,7 +138,7 @@ export default function PaymentsPage() {
                     <td className="px-3 py-3">{keyEmail(p.licence)}</td>
                     <td className="px-3 py-3">
                       <div className="flex gap-2 whitespace-nowrap">
-                        {p.status !== "refunded" && p.stripeUrl && (
+                        {p.status !== "refunded" && p.amountPence > 0 && p.stripeUrl && (
                           <button disabled={busy} className={`${small} text-red-700`} onClick={() => act(p, "refund", `Refund ${money(p.amountPence - p.refundedPence)} to ${p.email}? ${plan ? "The plan goes on until you cancel it under Subscriptions." : "The licence stops working."}`)}>Refund</button>
                         )}
                         {licence && <button disabled={busy} className={small} onClick={() => act(p, "send-key", `Make a new key for ${licence.email}? The old key stops working.`)}>Send key again</button>}

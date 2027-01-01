@@ -27,6 +27,7 @@ async function ask(beforePence: number, country: string, api: StripeApi): Promis
 /** What a buyer in this country pays for an app that has a price. Never fails, and never keeps a page waiting long. */
 export async function quote(app: AppInfo, country: string, api: StripeApi | null, now = Date.now()): Promise<Quote> {
   const beforePence = app.pricePence!;
+  if (beforePence === 0) return { kind: "none", beforePence };
   if (country === "OTHER") return { kind: "other", beforePence };
   if (!api) return { kind: "unknown", beforePence };
   const key = `${app.slug}:${beforePence}:${country}`, kept = cache.get(key);
@@ -44,8 +45,11 @@ export function priceLine(q: Quote, days: number): string {
   return line(q, term.startsWith("a ") ? term : `for ${term}`);
 }
 
-/** The same for a first payment with a discount, which `q` has already taken off. */
-export const firstPriceLine = (q: Quote, days: number) => line(q, `for the first ${length(days).replace(/^a /, "")}`);
+/** The same for a first payment by a code, which `q` has already taken off: the first of more, or the only one. */
+export function firstPriceLine(q: Quote, days: number, renews = true): string {
+  const time = renews ? `for the first ${length(days).replace(/^a /, "")}` : `for ${length(days)}`;
+  return q.beforePence === 0 ? `Free ${time}` : line(q, time);
+}
 
 function line(q: Quote, time: string): string {
   const price = (pence: number) => `${priceText(pence)} ${time}`;

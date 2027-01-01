@@ -161,7 +161,7 @@ model Payment {
 }
 
 // Someone who sends buyers, such as a podcast. Never deleted, only switched off, as payments name them.
-// A first payment of £1 for one person, by a code that works once. Nobody earns from it.
+// A cheaper or free first payment by a code, for so many buyers. Nobody earns from it.
 model Offer {
   id        String    @id @default(cuid())
   app       String
@@ -169,10 +169,31 @@ model Offer {
   // Who it is for: only the admin sees it
   note      String
   isActive  Boolean   @default(true)
-  // The last Checkout opened for it. Only one is ever open, so that only one can be paid.
+  // The first payment, before VAT
+  firstPence Int      @default(83)
+  // How many may buy with it
+  maxUses   Int       @default(1)
+  // Its last day in London, as 2027-01-31. Null is no end.
+  lastDay   String?
+  // Whether it goes on at the full price, or ends after the first period
+  renews    Boolean   @default(true)
+  places    OfferPlace[]
+  // From before places: moved to one when next used
   checkoutId String?
   createdAt DateTime  @default(now())
   payments  Payment[]
+}
+
+// One of an offer's uses: a Checkout that can still be paid, or one that was. Never more than maxUses.
+model OfferPlace {
+  id         String   @id @default(cuid())
+  offerId    String
+  offer      Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  checkoutId String
+  isPaid     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([offerId, createdAt])
 }
 
 model Partner {

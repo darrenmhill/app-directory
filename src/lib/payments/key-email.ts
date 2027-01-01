@@ -46,7 +46,7 @@ export async function sendKeyLink(licenceId: string, link: () => Promise<string>
       appName: app.name,
       link: `${appUrl(app)}/key/${token}`,
       maxDevices: licence.maxDevices,
-      renewsAt: licence.renewsAt,
+      renewsAt: licence.renewal === "cancelling" || licence.renewal === "ended" ? null : licence.renewsAt,
       portalUrl: process.env.STRIPE_PORTAL_LOGIN_URL || null,
       supportUrl: `${appUrl(app)}/support`,
     }));

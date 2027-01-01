@@ -5,9 +5,11 @@ import { NextRequest } from "next/server";
 import type Stripe from "stripe";
 
 import { GET, PATCH, POST } from "../src/app/api/admin/offers/route";
+import { POST as addPartner } from "../src/app/api/admin/partners/route";
 import { appUrl, apps } from "../src/lib/apps";
 import { startCheckout } from "../src/lib/payments/checkout";
-import { findOffer, firstPence } from "../src/lib/payments/offers";
+import { findOffer } from "../src/lib/payments/offers";
+import { FIRST_PAYMENTS } from "../src/lib/payments/partner-terms";
 import { subscriptionFacts } from "../src/lib/payments/stripe";
 import { handleEvent } from "../src/lib/payments/webhook";
 import { prisma } from "../src/lib/prisma";
@@ -41,7 +43,7 @@ const call = async (handler: (request: NextRequest) => Promise<Response>, method
   const response = await handler(new NextRequest("https://apps.inzite.com/api/admin/offers", { method, body: body && JSON.stringify(body) }));
   return [response.status, await response.json()] as const;
 };
-const add = async () => (await call(POST, "POST", { app: app.slug, note: " A friend " }))[1] as { id: string; code: string };
+const add = async (extra: object = {}) => (await call(POST, "POST", { app: app.slug, note: " A friend ", ...extra }))[1] as { id: string; code: string };
 /** Stripe's Checkouts, by ID. */
 const sessions = new Map<string, "open" | "complete" | "expired">();
 const buy = async (code: string) => {
@@ -63,15 +65,16 @@ const buy = async (code: string) => {
   const response = await startCheckout(new Request("https://apps.inzite.com/x", { method: "POST", body }), app.slug, api, new SlidingLimit(10, 60_000));
   return { to: response.headers.get("location"), asked: asked[0] };
 };
-const pay = (offer: string | null, kind: "new" | "renewal" = "new", id = "in_1") =>
-  handleEvent(
-    { type: "invoice.paid", data: { object: { id, parent: { subscription_details: { subscription: "sub_1", metadata: { app: app.slug, kind: "licence" } } } } } } as unknown as Stripe.Event,
-    fakeStripe({
-      subscription: async () => ({ id: "sub_1", customerId: "cus_1", app: app.slug, claim: null, partner: null, offer, email: "friend@example.com", renewal: "active", periodEnd: new Date("2028-01-01") }),
+const mails: string[] = [];
+const pay = async (offer: string | null, kind: "new" | "renewal" = "new", id = "in_1", place: string | null = null) => {
+  const api = fakeStripe({
+      subscription: async () => ({ id: "sub_1", customerId: "cus_1", app: app.slug, claim: null, partner: null, offer, place, email: "friend@example.com", renewal: "active", periodEnd: new Date("2028-01-01") }),
       invoice: async () => ({ id, subscriptionId: "sub_1", paymentIntentId: null, chargeId: null, email: "friend@example.com", amountPence: 100, taxPence: 17, country: "GB", currency: "gbp", kind, periodEnd: new Date("2028-01-01"), refundedPence: 0 }),
-    }),
-    async () => {},
-  );
+  });
+  mails.length = 0;
+  await handleEvent({ type: "invoice.paid", data: { object: { id, parent: { subscription_details: { subscription: "sub_1", metadata: { app: app.slug, kind: "licence" } } } } } } as unknown as Stripe.Event, api, async (_, mail) => void mails.push(JSON.stringify(mail)));
+  return api.calls;
+};
 
 test("only the admin sees or makes offers", async () => {
   cookie = undefined;
@@ -90,9 +93,8 @@ test("an offer gets a code that can't be guessed, for its own app", async () => 
 test("£1 with UK VAT the first time, then the full price, and no partner", async () => {
   const { id, code } = await add(), { to, asked } = await buy(code);
   assert.equal(to, "https://checkout.stripe.com/c/cs_1");
-  assert.equal(firstPence + Math.round(firstPence * 0.2), 100);
   const item = asked.line_items![0].price_data!;
-  assert.deepEqual([item.unit_amount, asked.discounts], [2500, [{ coupon: `first-payment-minus-${2500 - firstPence}` }]]);
+  assert.deepEqual([item.unit_amount, asked.discounts], [2500, [{ coupon: "first-payment-minus-2417" }]]);
   assert.equal(asked.cancel_url, `${appUrl(app)}/buy?code=${code}`);
   const marks = asked.subscription_data!.metadata as Record<string, string>;
   assert.deepEqual([marks.offer, marks.partner, marks.partnerShare], [id, undefined, undefined]);
@@ -111,8 +113,8 @@ test("once paid for it has ended; a renewal isn't the offer's", async () => {
   assert.deepEqual(kept.map((p) => p.offerId), [id, null]);
   assert.equal(await findOffer(code, app.slug), null);
   assert.equal((await buy(code)).to, `${appUrl(app)}/buy?problem=code`);
-  const [offer] = (await call(GET as never, "GET"))[1] as { usedBy: { email: string } | null; note: string }[];
-  assert.deepEqual([offer.note, offer.usedBy?.email], ["A friend", "friend@example.com"]);
+  const [offer] = (await call(GET as never, "GET"))[1] as { uses: { email: string }[]; note: string }[];
+  assert.deepEqual([offer.note, offer.uses.map((u) => u.email)], ["A friend", ["friend@example.com"]]);
 });
 
 test("only the last checkout opened can be paid", async () => {
@@ -154,4 +156,74 @@ test("an offer never costs more than the price", async () => {
   await prisma.appTerms.updateMany({ data: { pricePence: 50 } });
   const { code } = await add(), { asked } = await buy(code);
   assert.deepEqual([asked.line_items![0].price_data!.unit_amount, asked.discounts], [50, undefined]);
+});
+
+test("each price to choose comes out exactly with UK VAT", () => {
+  for (const { pounds, pence } of FIRST_PAYMENTS) assert.equal(pence + Math.round(pence * 0.2), pounds * 100);
+});
+
+test("a free one that ends asks for no card, and is never billed", async () => {
+  const { id, code } = await add({ pounds: 0, renews: false }), { asked } = await buy(code);
+  assert.deepEqual([asked.discounts, asked.payment_method_collection], [[{ coupon: "first-payment-100" }], "if_required"]);
+  assert.ok((await pay(id)).includes("stopRenewal"));
+  assert.equal((await prisma.licence.findFirstOrThrow()).renewal, "cancelling");
+  assert.doesNotMatch(mails[0], /renews on/);
+});
+
+test("one that renews takes a card even when free, and goes on", async () => {
+  const { id, code } = await add({ pounds: 0 }), { asked } = await buy(code);
+  assert.equal(asked.payment_method_collection, undefined);
+  assert.ok(!(await pay(id)).includes("stopRenewal"));
+  assert.match(mails[0], /renews on/);
+});
+
+test("no more than the most buyers can pay, or have a checkout open", async () => {
+  const { id, code } = await add({ code: "new-year", maxUses: 2 });
+  assert.equal(code, "NEW-YEAR");
+  const places: string[] = [];
+  for (const invoice of ["in_1", "in_2"]) {
+    await buy(code);
+    const { asked } = await buy(code), place = (asked.subscription_data!.metadata as Record<string, string>).place;
+    assert.ok([...sessions.values()].filter((s) => s === "open").length <= 2);
+    places.push(place);
+    const { checkoutId } = await prisma.offerPlace.findUniqueOrThrow({ where: { id: place } });
+    sessions.set(checkoutId, "complete");
+    await pay(id, "new", invoice, place);
+  }
+  assert.equal(await prisma.offerPlace.count({ where: { id: { in: places }, isPaid: true } }), 2);
+  assert.equal((await buy(code)).to, `${appUrl(app)}/buy?problem=code`);
+  assert.equal([...sessions.values()].filter((s) => s === "open").length, 0);
+});
+
+test("a checkout opened before places existed is still the only one", async () => {
+  const { id, code } = await add();
+  sessions.set("cs_old", "open");
+  await prisma.offer.update({ where: { id }, data: { checkoutId: "cs_old" } });
+  await buy(code);
+  assert.equal(sessions.get("cs_old"), "expired");
+  sessions.set("cs_2", "complete");
+  await buy(code);
+  assert.equal(sessions.size, 2);
+});
+
+test("it ends with its last day in London, and its checkouts close within an hour", async () => {
+  const { id, code } = await add({ lastDay: "2099-01-31" }), now = Date.now(), { asked } = await buy(code);
+  assert.ok(asked.expires_at! > now / 1000 + 1800 && asked.expires_at! <= now / 1000 + 3660);
+  assert.ok(await findOffer(code, app.slug, new Date("2099-01-31T23:59:00Z")));
+  assert.equal(await findOffer(code, app.slug, new Date("2099-02-01T00:01:00Z")), null);
+  assert.equal((await call(PATCH, "PATCH", { id, lastDay: "2020-01-01", maxUses: 5 }))[0], 200);
+  assert.equal((await buy(code)).to, `${appUrl(app)}/buy?problem=code`);
+  await call(PATCH, "PATCH", { id, lastDay: null });
+  assert.equal((await findOffer(code, app.slug))?.maxUses, 5);
+});
+
+test("what can't be an offer is refused, and a code can't be a partner's too", async () => {
+  for (const bad of [{ pounds: 3 }, { maxUses: 0 }, { maxUses: 1001 }, { lastDay: "soon" }, { lastDay: "2027-02-31" }, { code: "a b" }]) assert.equal((await call(POST, "POST", { app: app.slug, note: "x", ...bad }))[0], 400, JSON.stringify(bad));
+  await prisma.partner.deleteMany();
+  await prisma.partner.create({ data: { name: "Pod", code: "POD", discountPercent: 10, sharePercent: 20, pageToken: "offers" } });
+  await add({ code: "SPRING" });
+  for (const code of ["pod", "spring"]) assert.equal((await call(POST, "POST", { app: app.slug, note: "x", code }))[0], 409, code);
+  const partner = { app: app.slug, name: "P", code: "spring", discountPercent: 10, sharePercent: 20 };
+  assert.equal((await addPartner(new NextRequest("https://apps.inzite.com/x", { method: "POST", body: JSON.stringify(partner) }))).status, 409);
+  await prisma.partner.deleteMany();
 });
