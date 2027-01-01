@@ -1,5 +1,4 @@
 "use client";
-import { apps, generalPage } from "@/lib/apps";
 import { useRef, useState } from "react";
 
 const Icon = ({ className }: { className: string }) => (
@@ -69,7 +68,7 @@ const button = "rounded-full px-6 py-2.5 font-semibold focus-visible:outline-2 f
 const filled = `${button} bg-accent text-[#06181e] hover:bg-accent-hover`;
 
 /** Asks to accept the terms, and shows the steps as the download starts. Without this script the link leads to the terms, which end with the same question. */
-export function DownloadLink({ base, download, showsSteps, className, children }: { base: string; download: string; showsSteps: boolean; className: string; children: React.ReactNode }) {
+export function DownloadLink({ base, general, download, showsSteps, className, children }: { base: string; /** Where the terms for every app are. */ general: string; download: string; showsSteps: boolean; className: string; children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [hasAccepted, setHasAccepted] = useState(false);
   const close = () => dialog.current?.close();
@@ -92,7 +91,7 @@ export function DownloadLink({ base, download, showsSteps, className, children }
             </>
           ) : (
             <>
-              <p className="mt-3 leading-relaxed">Please read and accept the {terms("terms", "terms of use")}. These add to <a href={generalPage(apps.inziteaudio, "/terms")} target="_blank" className="font-semibold text-(--ia-accent) underline underline-offset-2">Inzite’s general terms</a>, which you accept too. The {terms("privacy", "privacy policy")} says what we do with your information. In short:</p>
+              <p className="mt-3 leading-relaxed">Please read and accept the {terms("terms", "terms of use")}. These add to <a href={general} target="_blank" className="font-semibold text-(--ia-accent) underline underline-offset-2">Inzite’s general terms</a>, which you accept too. The {terms("privacy", "privacy policy")} says what we do with your information. In short:</p>
               <ul className="mt-4 list-disc space-y-1.5 pl-5 leading-relaxed text-(--ia-soft)">
                 <li>It is free to try, then needs a licence.</li>
                 <li>Only use it with music you are allowed to use.</li>

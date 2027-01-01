@@ -117,7 +117,7 @@ export default function SubscriptionsPage() {
                     <td className="px-3 py-3">{pending(s)}</td>
                     <td className="px-3 py-3 tabular-nums">{s.unsent}</td>
                     <td className="px-3 py-3">
-                      <div className="flex gap-2 whitespace-nowrap">
+                      <div className="flex min-w-44 flex-col items-start gap-2 whitespace-nowrap">
                         {(s.status === "trialing" || s.status === "active" || s.status === "past_due") && (
                           <button disabled={busy} className={small} onClick={() => act(s, "cancel-at-period-end", "Sent to Stripe. The table updates when Stripe confirms it.", `Cancel ${s.email}’s subscription on ${day(s.currentPeriodEnd)}?${s.pendingFrom ? " The change that is waiting is dropped." : ""}`)}>Cancel at period end</button>
                         )}

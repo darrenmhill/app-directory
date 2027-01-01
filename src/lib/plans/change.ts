@@ -137,6 +137,10 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
         : { plan: nextPlan, interval: (waiting ?? current).interval, extraSeats: move.extraSeats };
 
       const { now, atPeriodEnd } = classify(current, next);
+      // Stripe would credit the unpaid time, and paying for the change alone would end the debt.
+      if (now && facts.status === "past_due") return refuse(402, "payment_failed");
+      // A schedule goes on into another period, which would undo the cancellation.
+      if (atPeriodEnd && facts.status === "cancelling") return refuse(409, "cancelling");
       const afterNow: PlanChoice = { ...current, ...now };
       const settings = await planSettings(app.slug);
       for (const choice of now ? [afterNow, next] : [next]) {

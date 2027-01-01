@@ -20,7 +20,7 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     cancelNow: async () => {},
     planSubscription: async (id) => ({
       id, customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
-      status: "active", tier: "team", interval: "month", extraSeats: 0, periodEnd, scheduleId: null, created: new Date("2027-01-01T00:00:00Z"),
+      status: "active", tier: "team", interval: "month", extraSeats: 0, periodStart: new Date("2027-01-01T00:00:00Z"), periodEnd, scheduleId: null, created: new Date("2027-01-01T00:00:00Z"),
     }),
     updatePlanNow: async () => {},
     schedulePlanChange: async () => {},

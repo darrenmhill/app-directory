@@ -77,7 +77,7 @@ function stripe(sub: Partial<PlanSubscriptionFacts> = {}, pending: PlanScheduleF
   const note = <A extends unknown[], R>(name: string, answer: (...args: A) => Promise<R>) => (...args: A) => (seen.push({ name, args }), answer(...args));
   const facts: PlanSubscriptionFacts = {
     id: "sub_1", customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
-    status: "active", tier: "team", interval: "month", extraSeats: 1, periodEnd, scheduleId: pending ? "sched_1" : null, created: new Date("2027-01-01T00:00:00Z"), ...sub,
+    status: "active", tier: "team", interval: "month", extraSeats: 1, periodStart: new Date("2027-01-01T00:00:00Z"), periodEnd, scheduleId: pending ? "sched_1" : null, created: new Date("2027-01-01T00:00:00Z"), ...sub,
   };
   const api = fakeStripe({
     planSubscription: async () => facts,
@@ -227,6 +227,24 @@ test("an upgrade that makes the waiting change pointless releases it", async () 
   const { api, seen } = stripe({ extraSeats: 0 }, { tier: "solo", interval: "month", extraSeats: 0, from: periodEnd });
   assert.deepEqual(await change({ tier: "pro", interval: "month" }, api), accepted);
   assert.deepEqual(seen.map((s) => s.name), ["releasePlanSchedule", "updatePlanNow"]);
+});
+
+test("while a payment is owed nothing is added: that would credit time nobody paid for", async () => {
+  await subscription({ status: "past_due" });
+  const waiting: PlanScheduleFacts = { tier: "team", interval: "month", extraSeats: 0, from: periodEnd };
+  const { api, changes } = stripe({ status: "past_due" }, waiting);
+  assert.deepEqual(await change({ tier: "pro", interval: "month" }, api), refused(402, "payment_failed"));
+  assert.deepEqual(await change({ tier: "team", interval: "year" }, api), refused(402, "payment_failed"));
+  assert.deepEqual(changes(), [], "the change that waits is left alone");
+});
+
+test("a subscription that is being cancelled never gets a change that would renew it", async () => {
+  await subscription({ status: "cancelling" });
+  const { api, changes } = stripe({ status: "cancelling" });
+  assert.deepEqual(await change({ tier: "solo", interval: "month" }, api), refused(409, "cancelling"));
+  // Part now, part later: none of it
+  assert.deepEqual(await change({ tier: "pro", interval: "month" }, stripe({ status: "cancelling", interval: "year" }).api), refused(409, "cancelling"));
+  assert.deepEqual(changes(), []);
 });
 
 test("a card that can't pay for an upgrade is told, and the waiting change is put back", async () => {

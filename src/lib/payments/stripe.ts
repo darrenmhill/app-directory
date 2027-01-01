@@ -30,7 +30,7 @@ export type PlanStatus = "trialing" | "incomplete" | Renewal;
 export type PlanInterval = "month" | "year";
 export interface PlanSubscriptionFacts {
   id: string; customerId: string; app: string | null; kind: string | null; account: string | null; email: string;
-  status: PlanStatus; tier: string | null; interval: PlanInterval | null; extraSeats: number; periodEnd: Date; scheduleId: string | null;
+  status: PlanStatus; tier: string | null; interval: PlanInterval | null; extraSeats: number; periodStart: Date; periodEnd: Date; scheduleId: string | null;
   /** When Stripe made it: of two for one organisation, the older is kept. */
   created: Date;
   /** What its items are billed at now (unknown: priced as the plan is now). */
@@ -164,6 +164,7 @@ export function planSubscriptionFacts(s: Stripe.Subscription): PlanSubscriptionF
     status: s.status === "incomplete" ? "incomplete" : renewal === "active" && s.status === "trialing" ? "trialing" : renewal,
     tier: s.metadata.tier ?? null,
     ...planItemFacts(s.items.data),
+    periodStart: date(Math.max(...s.items.data.map((item) => item.current_period_start))),
     periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
     scheduleId: idOf(s.schedule),
     created: date(s.created),
@@ -370,6 +371,8 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
           {
             start_date: start,
             automatic_tax: { enabled: true },
+            // Of its own: the one above is only for this update
+            proration_behavior: "none",
             duration: { interval: items.base.interval, interval_count: 1 },
             metadata,
             items: phaseItems(items),

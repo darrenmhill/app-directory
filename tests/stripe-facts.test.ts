@@ -147,7 +147,7 @@ test("a refund already made counts as done, and any other failure is thrown", as
 const planItem = (role: string, quantity: number, interval = "month", where: "item" | "product" = "product") => ({
   id: `si_${role}`,
   quantity,
-  current_period_end: periodEnd,
+  current_period_start: 1_800_000_000, current_period_end: periodEnd,
   metadata: where === "item" ? { role } : {},
   price: { id: `price_${role}`, unit_amount: role === "base" ? 20000 : 5000, recurring: { interval }, product: { id: `prod_${role}`, metadata: where === "product" ? { role } : {} } },
 });
@@ -163,7 +163,7 @@ const planSub = (fields: object = {}) =>
 test("a plan subscription is read into its tier, interval and extra seats", () => {
   assert.deepEqual(planSubscriptionFacts(planSub()), {
     id: "sub_1", customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
-    status: "active", tier: "team", interval: "year", extraSeats: 2, periodEnd: new Date(periodEnd * 1000), scheduleId: null,
+    status: "active", tier: "team", interval: "year", extraSeats: 2, periodStart: new Date(1_800_000_000_000), periodEnd: new Date(periodEnd * 1000), scheduleId: null,
     created: new Date(1_790_000_000_000),
     // What its items are billed at now, so that a change can keep them.
     prices: { base: { productId: "prod_base", unitAmount: 20000 }, extra: { productId: "prod_extra", unitAmount: 5000 } },
@@ -329,6 +329,7 @@ test("a change at the period end keeps the current phase and adds the next, made
       {
         start_date: periodEnd,
         automatic_tax: { enabled: true },
+        proration_behavior: "none",
         duration: { interval: "month", interval_count: 1 },
         metadata: { tier: "solo" },
         items: [

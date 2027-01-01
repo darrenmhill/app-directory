@@ -199,6 +199,8 @@ test("the buyer is sent to Checkout for the plan and its extra users, under the 
       { quantity: 3, price_data: price("prod_2", 5000) },
     ],
     automatic_tax: { enabled: true },
+    // Inzite is the seller, whatever the Stripe account does by default
+    managed_payments: { enabled: false },
     billing_address_collection: "required",
     customer_email: "a@example.com",
     client_reference_id: "org_1",

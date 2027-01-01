@@ -1,4 +1,4 @@
-import type { AppInfo } from "@/lib/apps";
+import { generalPage, type AppInfo } from "@/lib/apps";
 import { basePath } from "@/lib/apps/base";
 import { downloadLink } from "@/lib/apps/legal";
 import { newestRelease } from "@/lib/releases";
@@ -12,5 +12,5 @@ export async function DownloadButton({ app, small = false }: { app: AppInfo; sma
   }
   const className = `inline-block cursor-pointer rounded-full bg-accent font-semibold text-[#06181e] transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${size}`;
   const base = await basePath(app);
-  return <DownloadLink base={base} download={downloadLink(base)} showsSteps={!app.isRegistered} className={className}>{small ? "Download" : "Download for Mac"}</DownloadLink>;
+  return <DownloadLink base={base} general={generalPage(app, "/terms")} download={downloadLink(base)} showsSteps={!app.isRegistered} className={className}>{small ? "Download" : "Download for Mac"}</DownloadLink>;
 }

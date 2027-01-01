@@ -50,6 +50,8 @@ export function planCheckoutParams(
     mode: "subscription",
     line_items: lines,
     automatic_tax: { enabled: true },
+    // Inzite Ltd is the seller, as for licences; an account can have Managed Payments on by default.
+    managed_payments: { enabled: false },
     billing_address_collection: "required",
     customer_email: email,
     client_reference_id: account,

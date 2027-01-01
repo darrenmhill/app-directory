@@ -55,7 +55,7 @@ const refunded = (amount_refunded: number) => event("charge.refunded", { id: "ch
 
 const facts = (extra: Partial<PlanSubscriptionFacts> = {}): PlanSubscriptionFacts => ({
   id: "sub_p1", customerId: "cus_p1", app: "pecc", kind: "plan", account: "org_1", email: "buyer@example.com",
-  status: "trialing", tier: "team", interval: "month", extraSeats: 0, periodEnd: y2028, scheduleId: null, created: made(1), ...extra,
+  status: "trialing", tier: "team", interval: "month", extraSeats: 0, periodStart: made(1), periodEnd: y2028, scheduleId: null, created: made(1), ...extra,
 });
 const invoice = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
   id, subscriptionId: "sub_p1", paymentIntentId: "pi_p1", chargeId: "ch_p1", email: "invoice@example.com",
@@ -226,6 +226,27 @@ test("a failed payment makes it past due", async () => {
   await handle(invoiceEvent("invoice.payment_failed"), api);
   assert.equal((await rows())[0].status, "past_due");
   assert.deepEqual((await notices()).map((n) => n.state.status), ["active", "past_due"]);
+});
+
+test("while a payment is owed, the period's end is the end of what was paid, however long it is owed", async () => {
+  const day = (text: string) => new Date(`${text}T00:00:00Z`);
+  const { api, now } = stripe({ sub_p1: { status: "active", periodStart: day("2027-01-05"), periodEnd: day("2027-02-05") } });
+  await handle(completed(), api);
+  const told = async () => { const { state } = (await notices()).at(-1)!; return [state.status, new Date(Number(state.currentPeriodEnd) * 1000).toISOString().slice(0, 10)]; };
+  // Stripe moves on to the new period before its payment fails
+  now.sub_p1 = { status: "active", periodStart: day("2027-02-05"), periodEnd: day("2027-03-05") };
+  await handle(invoiceEvent("invoice.payment_failed"), api);
+  now.sub_p1 = { ...now.sub_p1, status: "past_due" };
+  await handle(invoiceEvent("invoice.payment_failed"), api);
+  assert.deepEqual(await told(), ["past_due", "2027-02-05"]);
+  const count = (await notices()).length;
+  now.sub_p1 = { status: "past_due", periodStart: day("2027-03-05"), periodEnd: day("2027-04-05") };
+  await handle(invoiceEvent("invoice.payment_failed"), api);
+  assert.equal((await rows())[0].currentPeriodEnd.toISOString().slice(0, 10), "2027-02-05");
+  assert.equal((await notices()).length, count, "nothing new to tell");
+  now.sub_p1 = { ...now.sub_p1, status: "active" };
+  await handle(invoiceEvent("invoice.payment_failed"), api);
+  assert.deepEqual(await told(), ["active", "2027-04-05"]);
 });
 
 test("deleted ends it with a notice, and ended stays ended", async () => {

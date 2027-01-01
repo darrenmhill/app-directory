@@ -56,8 +56,14 @@ export function planState(sub: StateFields, plan: Plan | null, pendingPlan: Plan
 /** A plan subscription as Stripe has it, checked to be one: an organisation, a tier and an interval. */
 export type PlanFacts = PlanSubscriptionFacts & { app: string; account: string; tier: string; interval: "month" | "year" };
 
-/** The fields Stripe decides. Only the parts of the waiting change that differ from now are kept. */
-function stateOf(facts: PlanFacts, pending: PlanScheduleFacts | null) {
+/**
+ * The fields Stripe decides. Only the parts of the waiting change that differ from now are kept.
+ * Stripe begins a new period before its payment has failed, so while a payment is owed the period's
+ * end is the end of what was paid: the start of the first unpaid period, kept from `stored` if it
+ * goes on into more of them.
+ */
+function stateOf(facts: PlanFacts, pending: PlanScheduleFacts | null, stored: PlanSubscription | null = null) {
+  const paidTo = stored?.status === "past_due" ? stored.currentPeriodEnd : facts.periodStart;
   const differs = <T>(next: T | null | undefined, now: T) => (next !== null && next !== undefined && next !== now ? next : null);
   const waiting = pending && facts.status !== "ended" ? pending : null;
   const pendingTier = differs(waiting?.tier, facts.tier);
@@ -69,7 +75,7 @@ function stateOf(facts: PlanFacts, pending: PlanScheduleFacts | null) {
     interval: facts.interval,
     extraSeats: facts.extraSeats,
     status: facts.status,
-    currentPeriodEnd: facts.periodEnd,
+    currentPeriodEnd: facts.status === "past_due" ? paidTo : facts.periodEnd,
     pendingTier,
     pendingInterval,
     pendingExtraSeats,
@@ -185,7 +191,7 @@ export async function recordPlan(facts: PlanFacts, pending: PlanScheduleFacts | 
   }
 
   // An older answer from Stripe never brings an ended subscription, or a change waiting in it, back.
-  const state = stateOf(stored?.status === "ended" ? { ...facts, status: "ended" } : facts, pending);
+  const state = stateOf(stored?.status === "ended" ? { ...facts, status: "ended" } : facts, pending, stored);
 
   if (!stored) {
     const { _max } = await tx.planSubscription.aggregate({ where: { app, account }, _max: { version: true } });
