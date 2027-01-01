@@ -1,6 +1,6 @@
 # Lifetime licence (InziteAudio first) — design
 
-Date: 1 Jan 2027. Status: draft, open questions below.
+Date: 1 Jan 2027. Status: decided; to be planned after the SaaS plans work.
 
 ## Intent
 
@@ -19,7 +19,11 @@ Offer a one-time-payment licence with no renewal beside the yearly subscription.
 - The app still checks in every 14 days, so revoking still works.
 - Terms: a lifetime section — "lifetime" means the life of the product, not the buyer; refunds as for the yearly licence.
 
+## Owner decisions (1 Jan 2027, continued)
+
+- A lifetime licence includes all future versions, major ones included (2.0, 3.0, …). The terms say so.
+- Existing yearly subscribers upgrade the **same licence and key** to lifetime, from their support page or key email. The subscription stops at once with no further charges; the unused part of the year is **not** credited or refunded. The terms say so.
+
 ## Open questions (owner)
 
-- Does lifetime include future major versions (2.0, 3.0), or only 1.x?
-- Existing yearly subscribers: (a) buy lifetime separately with a new key; (b) upgrade the same key, the subscription ends at once with no further charges and no credit; (c) as (b) with credit for the unused part of the year.
+None.
