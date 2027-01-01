@@ -28,7 +28,17 @@ const TRIES = 3;
  * isn't paid, so that never more than `maxUses` can be. Answers its address, or null when none is
  * left or the offer has ended. `params` is given the place's ID, to keep on the subscription.
  */
-export async function offerCheckout(id: string, params: (place: string) => Stripe.Checkout.SessionCreateParams, api: StripeApi): Promise<string | null> {
+export function offerCheckout(id: string, params: (place: string) => Stripe.Checkout.SessionCreateParams, api: StripeApi): Promise<string | null> {
+  // They wait here and not in the database, where each would keep a connection that other visitors need.
+  const mine = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(() => openCheckout(id, params, api));
+  queues.set(id, mine);
+  const done = () => { if (queues.get(id) === mine) queues.delete(id); };
+  mine.then(done, done);
+  return mine;
+}
+const queues = new Map<string, Promise<unknown>>();
+
+async function openCheckout(id: string, params: (place: string) => Stripe.Checkout.SessionCreateParams, api: StripeApi): Promise<string | null> {
   return prisma.$transaction(
     async (db) => {
       // Held until the end, so that two buyers at once take turns.

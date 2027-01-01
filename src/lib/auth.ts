@@ -1,62 +1,51 @@
 import { cookies } from "next/headers";
-import {
-  createSessionToken,
-  revokeSessionToken,
-  safeCompare,
-  verifySessionToken,
-} from "./session-token";
+import { prisma } from "./prisma";
+import { createSessionToken, readSessionToken, safeCompare } from "./session-token";
 
-const COOKIE_NAME = "admin_session";
+// Only this exact address can set a cookie whose name starts with __Host-, and only over HTTPS. src/middleware.ts has the name too.
+export const COOKIE_NAME = process.env.NODE_ENV === "production" ? "__Host-admin_session" : "admin_session";
 const COOKIE_MAX_AGE = 60 * 60 * 24; // 24 hours
 
-function getSecret(): string {
+/** What sessions are signed with. The password is part of it, so that changing it ends them all. */
+export function getSecret(): string {
   const secret = process.env.COOKIE_SECRET;
   if (!secret) throw new Error("COOKIE_SECRET environment variable is required");
-  return secret;
+  return process.env.ADMIN_PASSWORD ? `${secret}.${process.env.ADMIN_PASSWORD}` : secret;
 }
 
-export async function login(username: string, password: string): Promise<boolean> {
-  const expectedUsername = process.env.ADMIN_USERNAME;
-  const expectedPassword = process.env.ADMIN_PASSWORD;
+const same = (a: string, b: string) => safeCompare(Buffer.from(a).toString("base64"), Buffer.from(b).toString("base64"));
 
-  if (!expectedUsername || !expectedPassword) {
-    throw new Error("ADMIN_USERNAME and ADMIN_PASSWORD environment variables are required");
-  }
+/** Nothing here waits, so that tries can be counted one by one. */
+export function isAdminPassword(username: string, password: string): boolean {
+  const { ADMIN_USERNAME, ADMIN_PASSWORD } = process.env;
+  if (!ADMIN_USERNAME || !ADMIN_PASSWORD) throw new Error("ADMIN_USERNAME and ADMIN_PASSWORD environment variables are required");
+  const isName = same(username, ADMIN_USERNAME), isPassword = same(password, ADMIN_PASSWORD);
+  return isName && isPassword;
+}
 
-  // Timing-safe comparison for both username and password
-  const usernameMatch = safeCompare(
-    Buffer.from(username).toString("base64"),
-    Buffer.from(expectedUsername).toString("base64")
-  );
-  const passwordMatch = safeCompare(
-    Buffer.from(password).toString("base64"),
-    Buffer.from(expectedPassword).toString("base64")
-  );
-
-  if (!usernameMatch || !passwordMatch) return false;
-
-  const token = createSessionToken(getSecret(), COOKIE_MAX_AGE * 1000);
-  const cookieStore = await cookies();
-  cookieStore.set(COOKIE_NAME, token, {
+export async function startSession() {
+  (await cookies()).set(COOKIE_NAME, createSessionToken(getSecret(), COOKIE_MAX_AGE * 1000), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
     maxAge: COOKIE_MAX_AGE,
     path: "/",
   });
-  return true;
 }
 
 export async function verifyAdmin(): Promise<boolean> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (!token) return false;
-  return verifySessionToken(token, getSecret());
+  const token = (await cookies()).get(COOKIE_NAME)?.value, session = token ? readSessionToken(token, getSecret()) : null;
+  if (!session) return false;
+  const [signIn, ended] = await Promise.all([prisma.adminSignIn.findUnique({ where: { id: "admin" }, select: { sessionsFrom: true } }), prisma.adminEndedSession.count({ where: { nonce: session.nonce } })]);
+  return !ended && session.expiry - COOKIE_MAX_AGE * 1000 >= (signIn?.sessionsFrom?.getTime() ?? 0);
 }
 
 export async function logout() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (token) revokeSessionToken(token, getSecret());
-  cookieStore.delete(COOKIE_NAME);
+  const jar = await cookies(), token = jar.get(COOKIE_NAME)?.value, session = token ? readSessionToken(token, getSecret()) : null;
+  if (session) {
+    // Kept until it would have expired anyway, so that a copied cookie is no use, also after a restart.
+    await prisma.adminEndedSession.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    await prisma.adminEndedSession.createMany({ data: { nonce: session.nonce, expiresAt: new Date(session.expiry) }, skipDuplicates: true });
+  }
+  jar.set(COOKIE_NAME, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: 0, path: "/" });
 }

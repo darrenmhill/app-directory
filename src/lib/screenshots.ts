@@ -1,4 +1,6 @@
+import { detectImageType, MAX_IMAGE_BYTES } from "./image-upload";
 import { prisma } from "./prisma";
+import { readCapped } from "./read-json";
 import { captureUrl, isThere, type ScreenshotSettings } from "./screenshot-source";
 import { isValidPublicUrl } from "./url-validation";
 
@@ -34,8 +36,11 @@ export async function captureScreenshot(projectId: string, url: string): Promise
       return false;
     }
 
-    const contentType = res.headers.get("content-type") || "image/png";
-    const buffer = Buffer.from(await res.arrayBuffer());
+    const buffer = await readCapped(res, MAX_IMAGE_BYTES), type = buffer && detectImageType(buffer);
+    if (!type) {
+      console.warn(`[SCREENSHOT] Not an image, or too large, for ${projectId}`);
+      return false;
+    }
 
     if (buffer.length < 5000) {
       console.warn(`[SCREENSHOT] Image too small (${buffer.length}b) for ${projectId}`);
@@ -53,8 +58,8 @@ export async function captureScreenshot(projectId: string, url: string): Promise
         ],
       },
       data: {
-        screenshotData: buffer,
-        screenshotMime: contentType.split(";")[0],
+        screenshotData: new Uint8Array(buffer),
+        screenshotMime: type,
         screenshotManual: false,
       },
     });

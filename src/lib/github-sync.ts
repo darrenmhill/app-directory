@@ -16,6 +16,9 @@ export function syncGitHubRepos(): Promise<number> {
 async function doSync() {
   const repos = await fetchGitHubRepos();
 
+  // One that was public and is now private leaves the site, until the admin shows it. Before the rest, which notes that it is private.
+  await prisma.project.updateMany({ where: { githubName: { in: repos.filter((r) => r.private).map((r) => r.name) }, isPrivate: false }, data: { isExcluded: true } });
+
   await Promise.all(
     repos.map((repo) =>
       prisma.project.upsert({

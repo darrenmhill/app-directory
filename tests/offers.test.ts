@@ -8,7 +8,7 @@ import { GET, PATCH, POST } from "../src/app/api/admin/offers/route";
 import { POST as addPartner } from "../src/app/api/admin/partners/route";
 import { appUrl, apps } from "../src/lib/apps";
 import { startCheckout } from "../src/lib/payments/checkout";
-import { findOffer } from "../src/lib/payments/offers";
+import { findOffer, offerCheckout } from "../src/lib/payments/offers";
 import { FIRST_PAYMENTS } from "../src/lib/payments/partner-terms";
 import { subscriptionFacts } from "../src/lib/payments/stripe";
 import { handleEvent } from "../src/lib/payments/webhook";
@@ -226,4 +226,16 @@ test("what can't be an offer is refused, and a code can't be a partner's too", a
   const partner = { app: app.slug, name: "P", code: "spring", discountPercent: 10, sharePercent: 20 };
   assert.equal((await addPartner(new NextRequest("https://apps.inzite.com/x", { method: "POST", body: JSON.stringify(partner) }))).status, 409);
   await prisma.partner.deleteMany();
+});
+
+test("many waiting for one offer leave the database to everyone else", async () => {
+  const { id } = await prisma.offer.create({ data: { app: "inziteaudio", note: "x", code: "QUEUE", firstPence: 100, maxUses: 50, lastDay: null, renews: true } });
+  let go = () => {};
+  const stripe = new Promise<void>((done) => (go = done)), slow = fakeStripe({ checkoutForOne: async () => (await stripe, { id: `cs_${Math.random()}`, url: "https://x.example" }) });
+  const buyers = Array.from({ length: 40 }, () => offerCheckout(id, () => ({}), slow));
+  await new Promise((done) => setTimeout(done, 100));
+  const other = await Promise.race([prisma.offer.count(), new Promise((done) => setTimeout(done, 2000, "waited"))]);
+  go();
+  assert.equal(other, 1);
+  assert.equal((await Promise.all(buyers)).filter(Boolean).length, 40);
 });

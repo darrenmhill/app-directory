@@ -106,6 +106,7 @@ export default function PartnersPage() {
             {p.owedPence > 0 && <button className={small} onClick={() => window.confirm(`Have you paid ${p.name} ${money(p.owedPence)}? This only notes it. It sends no money.`) && send("PATCH", { action: "paid", id: p.id, pence: p.owedPence })}>Mark {money(p.owedPence)} as paid</button>}
             {apps[p.app] && <CopyLink url={`${appUrl(apps[p.app])}/buy?code=${p.code}`}>{`Copy ${apps[p.app].name} link`}</CopyLink>}
             <CopyLink url={`${new URL(appUrl(licenceApps()[0])).origin}/partner/${p.pageToken}`}>Copy link to their own page</CopyLink>
+            <button className={small} onClick={() => window.confirm(`Make a new link for ${p.name}? Their old one stops working at once, so send them the new one.`) && send("PATCH", { action: "new-link", id: p.id })}>New link</button>
             <button className={small} onClick={() => setEditing(editing === p.id ? null : p.id)}>{editing === p.id ? "Cancel" : "Change terms"}</button>
             {p.stripePayeeId && <button className={small} onClick={() => window.confirm(`Let ${p.name} enter new bank details? Anyone with the address of their page can then do so. Until that is done, don’t pay them.`) && send("PATCH", { action: "reset-payouts", id: p.id })}>Let them change bank details</button>}
             <button className={small} onClick={() => edit(p, { isActive: !p.isActive })}>{p.isActive ? "Switch code off" : "Switch code on"}</button>

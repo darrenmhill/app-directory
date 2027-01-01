@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { after, beforeEach, mock, test } from "node:test";
 import { NextRequest } from "next/server";
 import { PATCH } from "../src/app/api/admin/releases/[id]/route";
@@ -27,8 +27,12 @@ after(() => prisma.$disconnect());
 
 const disk = new Uint8Array(Buffer.from("a disk image")), archive = Buffer.from("an archive\nof the app");
 const hash = (d: Uint8Array) => createHash("sha256").update(d).digest("hex");
-const manifest = (build: number, other = {}) =>
-  Buffer.from(JSON.stringify({ app: "inziteaudio", version: `1.${build}.0`, build, sha256: hash(archive), size: archive.length, disk: hash(disk), minimumSystem: "14.2", notes: "Better", ...other })).toString("base64url") + ".c2ln";
+// The real key is only on the Mac that makes releases.
+const keys = generateKeyPairSync("ed25519");
+apps.inziteaudio.updateKey = Buffer.from(keys.publicKey.export({ format: "jwk" }).x!, "base64url").toString("base64");
+const signed = (contents: string, key = keys.privateKey) => `${contents}.${sign(null, Buffer.from(contents), key).toString("base64url")}`;
+const manifest = (build: number, other = {}, key = keys.privateKey) =>
+  signed(Buffer.from(JSON.stringify({ app: "inziteaudio", version: `1.${build}.0`, build, sha256: hash(archive), size: archive.length, disk: hash(disk), minimumSystem: "14.2", notes: "Better", ...other })).toString("base64url"), key);
 const update = (text: string) => new Uint8Array(Buffer.concat([Buffer.from(text + "\n"), archive]));
 
 test("a release is offered once it is published, the newest build first", async () => {
@@ -170,4 +174,27 @@ test("the update answer has the newest published release's manifest, build and o
   assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: null, needsLicence: false });
   await patch(newer, { customNotes: "A new mixer." });
   assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: "A new mixer.", needsLicence: false });
+});
+
+test("only what was signed on the Mac that makes releases is taken", async () => {
+  const [contents] = manifest(1).split("."), stranger = generateKeyPairSync("ed25519").privateKey;
+  for (const text of [`${contents}.c2ln`, `${contents}.`, manifest(1, {}, stranger), `${contents}.${manifest(2).split(".")[1]}`]) {
+    const answer = await addRelease("inziteaudio", disk, update(text));
+    assert.ok("error" in answer && /signed/.test(answer.error), text);
+  }
+});
+
+test("asking only for a download's details sends no file, and many at once read it once", async () => {
+  await addRelease("inziteaudio", disk, update(manifest(1)));
+  await prisma.release.updateMany({ data: { isPublished: true } });
+  const head = await releaseFile("inziteaudio", undefined, new Request("https://a.example/", { method: "HEAD" }));
+  assert.equal(head.headers.get("content-length"), String(disk.length));
+  assert.equal((await head.arrayBuffer()).byteLength, 0);
+  const read = async () => new Uint8Array(await (await releaseFile("inziteaudio")).arrayBuffer());
+  for (const got of await Promise.all(Array.from({ length: 20 }, read))) assert.deepEqual(got, disk);
+  // It isn't read again, so what is in the database by now doesn't show.
+  await prisma.release.updateMany({ data: { disk: new Uint8Array(3) } });
+  assert.deepEqual(await read(), disk);
+  await prisma.release.updateMany({ data: { isPublished: false } });
+  assert.equal((await releaseFile("inziteaudio")).status, 404);
 });

@@ -1,5 +1,5 @@
 /** The body, or null as soon as it passes maxBytes. */
-export async function readCapped(request: Request, maxBytes: number): Promise<Buffer | null> {
+export async function readCapped(request: Request | Response, maxBytes: number): Promise<Buffer | null> {
   if (Number(request.headers.get("content-length")) > maxBytes) return null;
 
   const chunks: Uint8Array[] = [];

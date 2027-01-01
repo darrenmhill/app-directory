@@ -28,6 +28,9 @@ COPY --from=builder /app/public ./public
 COPY --from=tools /tools /tools
 COPY --from=builder /app/start.sh /app/migrate.sh ./
 
+# Not as root, so that a hole in the site is not one in the whole container
+USER node
+
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"

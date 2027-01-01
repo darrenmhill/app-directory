@@ -393,3 +393,36 @@ model DownloadDay {
 
   @@unique([app, version, day, kind])
 }
+
+// How the one admin signs in, as one row with the ID "admin". No row is the same as all off.
+model AdminSignIn {
+  id            String    @id
+  // Whether the password alone is no longer enough
+  isOn          Boolean   @default(false)
+  // The authenticator app's secret, encrypted, and whether a code from it was seen
+  totpSecret    String?
+  isTotpReady   Boolean   @default(false)
+  // The last code's 30 seconds, so that none works twice
+  totpStep      Int       @default(0)
+  // Hashes of the recovery codes that are left
+  recoveryCodes String[]
+  // Sessions from before this have ended
+  sessionsFrom  DateTime?
+}
+
+// Signed out before it expired
+model AdminEndedSession {
+  nonce     String   @id
+  expiresAt DateTime
+}
+
+model AdminPasskey {
+  // The credential's own ID
+  id         String    @id
+  name       String
+  publicKey  Bytes
+  counter    BigInt
+  transports String[]
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+}

@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, createPublicKey, verify } from "crypto";
 import { z } from "zod";
 import { apps, type AppInfo } from "@/lib/apps";
 import { countDownload, isDownload } from "@/lib/downloads";
@@ -31,8 +31,17 @@ async function highestVersion(app: string): Promise<string | undefined> {
 }
 
 /**
+ * Whether the line was signed on the Mac that makes releases. The key that signs is never on this
+ * server, so whoever gets into the admin area still can't give people another program.
+ */
+function isSigned(manifest: string, publicKey: string): boolean {
+  const [contents, signature] = manifest.split("."), x = Buffer.from(publicKey, "base64").toString("base64url");
+  return verify(null, Buffer.from(contents), createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x }, format: "jwk" }), Buffer.from(signature, "base64url"));
+}
+
+/**
  * Keeps a new version, not yet shown to anyone. The .update file is one signed line and then
- * the archive. Only the app itself can judge the signature.
+ * the archive. The line also has the disk image's hash, so the signature is for both files.
  */
 export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, update: Uint8Array<ArrayBuffer>): Promise<{ id: string } | { error: string }> {
   const end = update.indexOf(10), manifest = Buffer.from(update.subarray(0, Math.max(end, 0))).toString(), archive = update.slice(end + 1);
@@ -44,6 +53,8 @@ export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, upd
     return { error: "This isn’t an update file made by scripts/release.sh." };
   }
   if (data.app !== app) return { error: `This update is for ${data.app}.` };
+  const key = apps[app]?.updateKey;
+  if (!key || !isSigned(manifest, key)) return { error: "This update isn’t signed with the app’s own key." };
   if (data.size !== archive.length || data.sha256 !== hash(archive) || data.disk !== hash(disk)) return { error: "The two files don’t belong together." };
   if (!parseVersion(data.version)) return { error: "The version must be like 1.2.3." };
   const highest = await highestVersion(app);
@@ -65,10 +76,27 @@ export async function currentVersion(app: AppInfo): Promise<string> {
   return (await newestRelease(app.slug))?.version ?? app.version;
 }
 
+// The last few files asked for, so that many downloads at once need one reading of the database. On
+// globalThis, as Next.js can load this module separately for each route.
+const MOST_KEPT = 3, kept = ((globalThis as unknown as { releaseFiles?: Map<string, Promise<Uint8Array<ArrayBuffer>>> }).releaseFiles ??= new Map());
+function fileOf(id: string, kind: "disk" | "archive"): Promise<Uint8Array<ArrayBuffer>> {
+  const name = `${id} ${kind}`;
+  let file = kept.get(name);
+  kept.delete(name); // Added again below, so the first is the one not asked for the longest
+  file ??= prisma.release.findUnique({ where: { id }, select: { disk: kind === "disk", archive: kind === "archive" } }).then((found) => {
+    if (!found) throw new Error("The release is gone.");
+    return found[kind];
+  });
+  kept.set(name, file);
+  file.catch(() => kept.delete(name));
+  if (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value!);
+  return file;
+}
+
 /** The disk image of the newest version, or the archive of one version for an update. Counted for `request`. */
 export async function releaseFile(app: string, build?: number, request?: Request): Promise<Response> {
   const isUpdate = build !== undefined;
-  const found = await prisma.release.findFirst({ where: { app, build, isPublished: true }, orderBy: { build: "desc" }, omit: { disk: isUpdate, archive: !isUpdate } });
+  const found = await prisma.release.findFirst({ where: { app, build, isPublished: true }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
   if (!found) return new Response("There is no such download.", { status: 404 });
   if (request && isDownload(request)) {
     try {
@@ -79,11 +107,14 @@ export async function releaseFile(app: string, build?: number, request?: Request
       console.error(`[Downloads] One of ${app} ${found.version} wasn’t counted:`, err instanceof Error ? err.message : err);
     }
   }
-  const file = isUpdate ? found.archive : found.disk;
+  // Next.js answers HEAD with GET's route. The manifest has the archive's size, and `size` is the disk image's.
+  const isHead = request?.method === "HEAD";
+  const file = isHead ? null : await fileOf(found.id, isUpdate ? "archive" : "disk");
+  const size = file?.length ?? (isUpdate ? contents.parse(JSON.parse(Buffer.from(found.manifest.split(".")[0], "base64url").toString())).size : found.size);
   return new Response(file, {
     headers: {
       "Content-Type": isUpdate ? "application/zip" : "application/x-apple-diskimage",
-      "Content-Length": String(file.length),
+      "Content-Length": String(size),
       "Content-Disposition": `attachment; filename="${apps[app]?.name ?? app}-${found.version.replace(/[^\w.-]/g, "")}.${isUpdate ? "zip" : "dmg"}"`,
       "Cache-Control": "no-store",
     },

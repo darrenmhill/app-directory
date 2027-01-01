@@ -2,6 +2,7 @@ import { appUrl, licenceApps } from "@/lib/apps";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { after } from "next/server";
+import { jsonForScript } from "@/lib/json-script";
 import { inOrder } from "@/lib/project-order";
 import { prisma } from "@/lib/prisma";
 import { syncIfStale } from "@/lib/github-sync";
@@ -96,7 +97,7 @@ export default async function HomePage() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }}
       />
       <header className="bg-primary text-white">
         <div className="max-w-7xl mx-auto px-6 py-8 flex flex-wrap items-center gap-5">

@@ -140,3 +140,11 @@ test("the admin's list has what each is owed, and Mark as paid refuses a sum tha
   assert.equal((await call(PATCH, "PATCH", { action: "paid", id, pence: 270 }))[0], 200);
   assert.equal((await call(PATCH, "PATCH", { action: "paid", id: "nobody", pence: 270 }))[0], 409);
 });
+
+test("a new link ends the old one at once", async () => {
+  const id = await add(), old = (await prisma.partner.findUniqueOrThrow({ where: { id } })).pageToken;
+  assert.equal((await call(PATCH, "PATCH", { action: "new-link", id }))[0], 200);
+  const { pageToken } = await prisma.partner.findUniqueOrThrow({ where: { id } });
+  assert.equal(await partnerByToken(old), null);
+  assert.equal((await partnerByToken(pageToken))?.id, id);
+});

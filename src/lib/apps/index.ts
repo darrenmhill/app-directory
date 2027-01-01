@@ -33,6 +33,8 @@ export interface AppInfo extends Terms {
    * they are given. Later builds are only for computers with one that runs. Never raise it.
    */
   lastOpenBuild: number;
+  /** The public half of the key its updates are signed with, as the app has it. Without it none can be uploaded. */
+  updateKey?: string;
   /** The start of its licence keys. */
   keyPrefix: string;
   /**
@@ -52,6 +54,7 @@ export const apps: Record<string, AppInfo> = {
     tagline: "Music on your Mac at 432 Hz, or without the singer",
     version: "1.0.4",
     lastOpenBuild: 105,
+    updateKey: "mAIxxxRj8fu+9Bhy9/BJFJfwA8PGrmUKp2VLWGn3NdM=",
     isRegistered: false,
     requires: "macOS 14.2 or later, Apple silicon",
     trialDays: 7,
