@@ -228,10 +228,10 @@ test("anything but a token is gone", async () => {
   for (const bad of ["", "nonsense", 5 as unknown as string, undefined as unknown as string]) assert.deepEqual(await showKey(bad), { gone: true });
 });
 
-test("key pages are not cached and send no referrer", () => {
+test("key pages are not cached and send no referrer to other sites", () => {
   for (const path of ["/audio/key/abc", "/key/abc", "/apps/inziteaudio/key/abc", "/Audio/Key/abc"]) {
     const { headers } = middleware(new NextRequest(`http://localhost${path}`));
-    assert.equal(headers.get("referrer-policy"), "no-referrer", path);
+    assert.equal(headers.get("referrer-policy"), "same-origin", path);
     assert.equal(headers.get("cache-control"), "no-store", path);
   }
   const other = middleware(new NextRequest("http://localhost/audio/support")).headers;

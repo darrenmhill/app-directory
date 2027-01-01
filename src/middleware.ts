@@ -30,12 +30,13 @@ function addRobotsHeader(pathname: string, response: NextResponse): NextResponse
   return response;
 }
 
-// The address of a key page or a partner's page is a secret: keep it out of caches and referrers
+// The address of a key page or a partner's page is a secret: keep it out of caches, and of the referrers that other
+// sites see. Not "no-referrer": a browser then sends the Origin of the page's own form as "null", which is refused below.
 function addSecretPageHeaders(pathname: string, response: NextResponse): NextResponse {
   // Rewrites ignore case, so this must too
   if (/\/(key|partner)\/[^/]+\/?$/i.test(pathname)) {
     response.headers.set("Cache-Control", "no-store");
-    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("Referrer-Policy", "same-origin");
   }
   return response;
 }
