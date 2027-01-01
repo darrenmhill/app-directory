@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
 import Stripe from "stripe";
 
-import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, stripeAdapter, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -115,4 +115,201 @@ test("cancelling succeeds when there is nothing left to cancel, and only then", 
   ]) {
     await assert.rejects(cancelSubscription(stripe(failure, "active"), "sub_1"), (err) => err === failure);
   }
+});
+
+const planItem = (role: string, quantity: number, interval = "month", where: "item" | "product" = "product") => ({
+  id: `si_${role}`,
+  quantity,
+  current_period_end: periodEnd,
+  metadata: where === "item" ? { role } : {},
+  price: { id: `price_${role}`, recurring: { interval }, product: { id: `prod_${role}`, metadata: where === "product" ? { role } : {} } },
+});
+const planSub = (fields: object = {}) =>
+  subscription({
+    metadata: { app: "pecc", kind: "plan", account: "org_1", tier: "team" },
+    items: { data: [planItem("base", 1, "year"), planItem("extra", 2, "year")] },
+    schedule: null,
+    ...fields,
+  });
+
+test("a plan subscription is read into its tier, interval and extra seats", () => {
+  assert.deepEqual(planSubscriptionFacts(planSub()), {
+    id: "sub_1", customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
+    status: "active", tier: "team", interval: "year", extraSeats: 2, periodEnd: new Date(periodEnd * 1000), scheduleId: null,
+  });
+  assert.equal(planSubscriptionFacts(planSub({ schedule: "sub_sched_1" })).scheduleId, "sub_sched_1");
+  assert.equal(planSubscriptionFacts(planSub({ schedule: { id: "sub_sched_2" } })).scheduleId, "sub_sched_2");
+});
+
+test("a plan's status adds trialing to the renewal states", () => {
+  const status = (fields: object) => planSubscriptionFacts(planSub(fields)).status;
+  assert.equal(status({ status: "trialing" }), "trialing");
+  assert.equal(status({ status: "trialing", cancel_at_period_end: true }), "cancelling");
+  assert.equal(status({ cancel_at_period_end: true }), "cancelling");
+  assert.equal(status({ status: "past_due" }), "past_due");
+  assert.equal(status({ status: "canceled" }), "ended");
+});
+
+test("extra seats are the quantity of the extra item, marked on the item or its product", () => {
+  const seats = (data: object[]) => planSubscriptionFacts(planSub({ items: { data } })).extraSeats;
+  assert.equal(seats([planItem("base", 1)]), 0);
+  assert.equal(seats([planItem("base", 1), planItem("extra", 3, "month", "item")]), 3);
+  // The item's own mark wins over its product's.
+  const relabelled = { ...planItem("extra", 4), metadata: { role: "base" } };
+  assert.equal(seats([relabelled]), 0);
+  assert.equal(planSubscriptionFacts(planSub({ items: { data: [planItem("extra", 2), planItem("base", 1, "month")] } })).interval, "month");
+});
+
+test("a plan subscription without its metadata reads as nulls", () => {
+  const facts = planSubscriptionFacts(planSub({ metadata: {}, items: { data: [] }, customer: "cus_2" }));
+  assert.deepEqual([facts.app, facts.kind, facts.account, facts.tier, facts.interval, facts.extraSeats, facts.email], [null, null, null, null, null, 0, ""]);
+});
+
+/** A Stripe client that records what the adapter sends, with the given answers. */
+function recorder(answers: { subscription?: object; schedule?: object } = {}) {
+  const sent: [string, ...unknown[]][] = [];
+  const note = (name: string, answer: (...args: unknown[]) => unknown) => async (...args: unknown[]) => {
+    sent.push([name, ...args]);
+    return answer(...args);
+  };
+  const stripe = {
+    subscriptions: {
+      retrieve: note("subscriptions.retrieve", () => answers.subscription ?? planSub()),
+      update: note("subscriptions.update", () => ({})),
+    },
+    subscriptionSchedules: {
+      create: note("subscriptionSchedules.create", () => answers.schedule),
+      retrieve: note("subscriptionSchedules.retrieve", () => answers.schedule),
+      update: note("subscriptionSchedules.update", () => ({})),
+      release: note("subscriptionSchedules.release", () => ({})),
+    },
+    billingPortal: { sessions: { create: note("billingPortal.sessions.create", () => ({ url: "https://billing.stripe.com/p/session_1" })) } },
+    products: { create: note("products.create", () => ({ id: "prod_new" })) },
+  } as unknown as Stripe;
+  return { api: stripeAdapter(stripe, "whsec_x"), sent };
+}
+
+const priceData = (product: string, unit_amount: number, interval: string) =>
+  ({ currency: "gbp", product, unit_amount, recurring: { interval }, tax_behavior: "exclusive" });
+
+test("a plan subscription is fetched with its products and customer", async () => {
+  const { api, sent } = recorder();
+  assert.equal((await api.planSubscription("sub_1")).extraSeats, 2);
+  assert.deepEqual(sent, [["subscriptions.retrieve", "sub_1", { expand: ["items.data.price.product", "customer"] }]]);
+});
+
+test("a change now replaces both items' prices and charges the difference at once", async () => {
+  const { api, sent } = recorder();
+  await api.updatePlanNow("sub_1", {
+    base: { productId: "prod_base", unitAmount: 5000, interval: "year" },
+    extra: { productId: "prod_extra", unitAmount: 1000, interval: "year", quantity: 3 },
+  }, { tier: "pro" });
+  assert.deepEqual(sent[1], ["subscriptions.update", "sub_1", {
+    items: [
+      { id: "si_base", price_data: priceData("prod_base", 5000, "year"), quantity: 1, metadata: { role: "base" } },
+      { id: "si_extra", price_data: priceData("prod_extra", 1000, "year"), quantity: 3, metadata: { role: "extra" } },
+    ],
+    metadata: { tier: "pro" },
+    proration_behavior: "always_invoice",
+    payment_behavior: "error_if_incomplete",
+  }]);
+});
+
+test("a change now adds the extra item when there is none, and removes it at no extra seats", async () => {
+  const base = { productId: "prod_base", unitAmount: 500, interval: "month" as const };
+  const lone = recorder({ subscription: planSub({ items: { data: [planItem("base", 1)] } }) });
+  await lone.api.updatePlanNow("sub_1", { base, extra: { productId: "prod_extra", unitAmount: 100, interval: "month", quantity: 1 } }, {});
+  assert.deepEqual((lone.sent[1][2] as { items: object[] }).items[1], { price_data: priceData("prod_extra", 100, "month"), quantity: 1, metadata: { role: "extra" } });
+
+  for (const extra of [undefined, { productId: "prod_extra", unitAmount: 100, interval: "month" as const, quantity: 0 }]) {
+    const both = recorder();
+    await both.api.updatePlanNow("sub_1", { base, extra }, {});
+    assert.deepEqual((both.sent[1][2] as { items: object[] }).items, [
+      { id: "si_base", price_data: priceData("prod_base", 500, "month"), quantity: 1, metadata: { role: "base" } },
+      { id: "si_extra", deleted: true },
+    ]);
+  }
+});
+
+const schedule = (phases: object[], fields: object = {}) => ({
+  id: "sub_sched_1",
+  status: "active",
+  current_phase: { start_date: 1_800_000_000, end_date: periodEnd },
+  phases,
+  ...fields,
+});
+const currentPhase = {
+  start_date: 1_800_000_000, end_date: periodEnd, trial_end: null, metadata: { tier: "team" },
+  items: [{ price: "price_base", quantity: 1, metadata: {} }, { price: { id: "price_extra" }, quantity: 2, metadata: { role: "extra" } }],
+};
+
+test("a change at the period end keeps the current phase and adds the next, made from the subscription the first time", async () => {
+  const from = new Date(periodEnd * 1000);
+  const items = { base: { productId: "prod_base", unitAmount: 500, interval: "month" as const }, extra: { productId: "prod_extra", unitAmount: 100, interval: "month" as const, quantity: 1 } };
+  const { api, sent } = recorder({ schedule: schedule([currentPhase]) });
+  await api.schedulePlanChange("sub_1", items, { tier: "solo" }, from);
+  assert.deepEqual(sent.map(([name]) => name), ["subscriptions.retrieve", "subscriptionSchedules.create", "subscriptionSchedules.update"]);
+  assert.deepEqual(sent[1], ["subscriptionSchedules.create", { from_subscription: "sub_1" }]);
+  assert.deepEqual(sent[2], ["subscriptionSchedules.update", "sub_sched_1", {
+    end_behavior: "release",
+    proration_behavior: "none",
+    phases: [
+      {
+        start_date: 1_800_000_000, end_date: periodEnd, automatic_tax: { enabled: true }, metadata: { tier: "team" },
+        items: [{ price: "price_base", quantity: 1, metadata: {} }, { price: "price_extra", quantity: 2, metadata: { role: "extra" } }],
+      },
+      {
+        start_date: periodEnd,
+        automatic_tax: { enabled: true },
+        duration: { interval: "month", interval_count: 1 },
+        metadata: { tier: "solo" },
+        items: [
+          { price_data: priceData("prod_base", 500, "month"), quantity: 1, metadata: { role: "base" } },
+          { price_data: priceData("prod_extra", 100, "month"), quantity: 1, metadata: { role: "extra" } },
+        ],
+      },
+    ],
+  }]);
+
+  // With a schedule already there, it is reused, and a trial in the current phase is kept.
+  const again = recorder({
+    subscription: planSub({ schedule: "sub_sched_1" }),
+    schedule: schedule([{ ...currentPhase, trial_end: periodEnd }, { start_date: periodEnd, items: [] }]),
+  });
+  await again.api.schedulePlanChange("sub_1", { base: items.base }, { tier: "solo" }, from);
+  assert.deepEqual(again.sent.map(([name]) => name), ["subscriptions.retrieve", "subscriptionSchedules.retrieve", "subscriptionSchedules.update"]);
+  const phases = (again.sent[2][2] as { phases: { trial_end?: number; items: object[] }[] }).phases;
+  assert.equal(phases.length, 2);
+  assert.equal(phases[0].trial_end, periodEnd);
+  assert.deepEqual(phases[1].items, [{ price_data: priceData("prod_base", 500, "month"), quantity: 1, metadata: { role: "base" } }]);
+});
+
+test("a pending change is read from the phase after the current one", async () => {
+  const next = {
+    start_date: periodEnd, end_date: periodEnd + 2_600_000, metadata: { tier: "solo" },
+    items: [
+      { quantity: 1, metadata: {}, price: { id: "price_b", recurring: { interval: "month" }, product: { id: "prod_b", metadata: { role: "base" } } } },
+      { quantity: 4, metadata: { role: "extra" }, price: { id: "price_e", recurring: { interval: "month" }, product: { id: "prod_e", metadata: {} } } },
+    ],
+  };
+  const { api, sent } = recorder({ schedule: schedule([currentPhase, next]) });
+  assert.deepEqual(await api.planSchedule("sub_sched_1"), { tier: "solo", interval: "month", extraSeats: 4, from: new Date(periodEnd * 1000) });
+  assert.deepEqual(sent, [["subscriptionSchedules.retrieve", "sub_sched_1", { expand: ["phases.items.price.product"] }]]);
+
+  assert.equal(await recorder({ schedule: schedule([currentPhase]) }).api.planSchedule("sub_sched_1"), null);
+  assert.equal(await recorder({ schedule: schedule([currentPhase, next], { status: "released" }) }).api.planSchedule("sub_sched_1"), null);
+  const bare = await recorder({ schedule: schedule([currentPhase, { ...next, metadata: null, items: [] }]) }).api.planSchedule("sub_sched_1");
+  assert.deepEqual(bare, { tier: null, interval: null, extraSeats: 0, from: new Date(periodEnd * 1000) });
+});
+
+test("a pending change is released, a portal session opened and a product made", async () => {
+  const { api, sent } = recorder();
+  await api.releasePlanSchedule("sub_sched_1");
+  assert.equal(await api.portal("cus_1", "https://pe-cc.example/org/billing"), "https://billing.stripe.com/p/session_1");
+  assert.equal(await api.createProduct("PE-CC Team", { app: "pecc", tier: "team", role: "base" }), "prod_new");
+  assert.deepEqual(sent, [
+    ["subscriptionSchedules.release", "sub_sched_1"],
+    ["billingPortal.sessions.create", { customer: "cus_1", return_url: "https://pe-cc.example/org/billing" }],
+    ["products.create", { name: "PE-CC Team", metadata: { app: "pecc", tier: "team", role: "base" } }],
+  ]);
 });

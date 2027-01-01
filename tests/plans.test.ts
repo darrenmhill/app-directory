@@ -5,9 +5,11 @@ import { apps, findApp, findLicenceApp, licenceApps } from "../src/lib/apps";
 import { setTerms } from "../src/lib/apps/terms";
 import { issue } from "../src/lib/licensing";
 import { startCheckout } from "../src/lib/payments/checkout";
+import { ensurePlanProducts } from "../src/lib/plans/products";
 import { findPlan, isSelfService, listPlans, liveSubscription, planSettings, priceFor } from "../src/lib/plans/plans";
 import { prisma } from "../src/lib/prisma";
 import { SlidingLimit } from "../src/lib/sliding-limit";
+import { fakeStripe } from "./fake-stripe";
 
 // These empty the tables, so never where real customers are.
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
@@ -78,4 +80,34 @@ test("the live subscription is the one that hasn't ended", async () => {
   const live = await liveSubscription("pecc", "org1");
   assert.deepEqual([live?.stripeSubscriptionId, live?.extraSeats, live?.version], ["sub_new", 0, 1]);
   assert.equal(await liveSubscription("another", "org1"), null);
+});
+
+test("a plan's Stripe products are made once, the extra-user one once per app", async () => {
+  const made: [string, Record<string, string>][] = [];
+  const api = fakeStripe({ createProduct: async (name, metadata) => (made.push([name, metadata]), `prod_${made.length}`) });
+  const team = await prisma.plan.create({ data: plan("team", { name: "Team", extraUserMonthlyPence: 500 }) });
+  const solo = await prisma.plan.create({ data: plan("solo", { name: "Solo" }) });
+
+  assert.deepEqual(await ensurePlanProducts("pecc", team, api), { baseProductId: "prod_1", extraProductId: "prod_2" });
+  assert.deepEqual(await ensurePlanProducts("pecc", team, api), { baseProductId: "prod_1", extraProductId: "prod_2" });
+  // A plan that takes no extra users has no extra product.
+  assert.deepEqual(await ensurePlanProducts("pecc", solo, api), { baseProductId: "prod_3", extraProductId: null });
+  assert.deepEqual(made, [
+    ["PE-CC Team", { app: "pecc", tier: "team", role: "base" }],
+    ["PE-CC extra user", { app: "pecc", role: "extra" }],
+    ["PE-CC Solo", { app: "pecc", tier: "solo", role: "base" }],
+  ]);
+  assert.equal((await prisma.plan.findUniqueOrThrow({ where: { id: team.id } })).stripeProductId, "prod_1");
+  assert.equal((await prisma.planApp.findUniqueOrThrow({ where: { app: "pecc" } })).extraProductId, "prod_2");
+  // Settings that were never changed keep their defaults.
+  assert.deepEqual(await planSettings("pecc"), { selfServeMaxUsers: 5, trialDays: 0 });
+});
+
+test("two callers at once end up with the same products", async () => {
+  let made = 0;
+  const api = fakeStripe({ createProduct: async () => `prod_${++made}` });
+  const team = await prisma.plan.create({ data: plan("team", { name: "Team", extraUserYearlyPence: 5000 }) });
+  const [a, b] = await Promise.all([ensurePlanProducts("pecc", team, api), ensurePlanProducts("pecc", team, api)]);
+  assert.deepEqual(a, b);
+  assert.deepEqual(await ensurePlanProducts("pecc", team, api), a);
 });

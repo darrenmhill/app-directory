@@ -223,6 +223,8 @@ model PlanApp {
   // A plan with more users than this, or no most, is "Contact us"
   selfServeMaxUsers Int      @default(5)
   trialDays         Int      @default(0)
+  // The Stripe product that extra users are billed under, made on first use
+  extraProductId    String?
   updatedAt         DateTime @updatedAt
 }
 
@@ -243,6 +245,8 @@ model Plan {
   // A higher one is an upgrade
   sortOrder             Int
   isOnSale              Boolean @default(false)
+  // The Stripe product it is billed under, made on first use
+  stripeProductId       String?
 
   @@unique([app, tier])
 }

@@ -139,7 +139,7 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 ### Stripe dashboard (owner)
 
 - [ ] Webhook endpoint `https://apps.inzite.com/api/stripe/webhook`, API version `2026-12-16.endive` (`Stripe.API_VERSION` of the installed SDK; change both together), events: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`
-- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout". Without PaymentIntents or Charges `invoice.paid` answers 500: no `Payment` row is recorded and a renewal doesn't move the expiry. Check in test mode
+- [ ] Restricted key: write on Checkout Sessions, Subscriptions, Refunds, Tax Calculations, and for plans Subscription Schedules, Customer Portal sessions and Products; read on Invoices (which covers invoice payments), PaymentIntents, Customers, Charges. Without Tax Calculations the price lines fall back to "VAT is added at checkout". Without PaymentIntents or Charges `invoice.paid` answers 500: no `Payment` row is recorded and a renewal doesn't move the expiry. Check in test mode
 - [ ] Customer Portal: cancel at period end, card update, invoices. Put its login link in `STRIPE_PORTAL_LOGIN_URL`
 - [ ] Switch on upcoming-renewal emails and Smart Retries
 - [ ] Stripe Tax: activate, set the head-office address, add the UK VAT registration (and EU OSS if Inzite has one), set the default product tax code (the code sets none), and add the VAT number to invoices
@@ -148,11 +148,13 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 
 A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisation subscribes to a tier, with included users and perhaps extra seats, monthly or yearly. It has no licence keys, activations or key emails, and no app pages, downloads or releases here. Spec: `docs/superpowers/specs/2027-01-01-saas-plans-design.md`.
 
-- `PlanApp`: per app, `selfServeMaxUsers` (default 5) and `trialDays` (default 0, no trial)
+- `PlanApp`: per app, `selfServeMaxUsers` (default 5), `trialDays` (default 0, no trial) and `extraProductId`
 - `Plan`: one tier: `includedUsers`, `maxUsers` (total; null = unlimited), monthly and yearly prices and prices per extra user in pence **before VAT** (null = not offered), `sortOrder`, `isOnSale`. It is self-service only if `maxUsers` is set and within `selfServeMaxUsers`; otherwise "Contact us"
 - `PlanSubscription`: one organisation's subscription (`account` is its ID in the app), with any change waiting for the period's end. Its payments are `Payment` rows with `planSubscriptionId`
 - `PlanNotice`: outbox of messages to the app about a subscription
 - `src/lib/plans/plans.ts`: settings, plans, prices and the live (not `ended`) subscription
+- Stripe products (`src/lib/plans/products.ts`, `ensurePlanProducts`): Stripe can't make a product when a subscription is changed, only at Checkout, so each plan is billed under its own product (`Plan.stripeProductId`, metadata `role: "base"`) and extra users under one per app (`PlanApp.extraProductId`, `role: "extra"`), made on first use. Items also carry `metadata.role`; the extra item exists only with at least one extra seat
+- `StripeApi` for plans: `planSubscription`, `updatePlanNow` (at once, `always_invoice`, fails if the card can't pay), `schedulePlanChange` (at the period's end through a subscription schedule, which is released after; the next phase's `metadata` carries the tier), `planSchedule` (the waiting change), `releasePlanSchedule`, `portal`, `createProduct`
 - Variables, one of each per plan app, `<SLUG>` in capitals (`PECC`):
   - `PLAN_SECRET_<SLUG>`: the secret the app's server sends to the plan API (`Authorization: Bearer`)
   - `PLAN_APP_ORIGIN_<SLUG>`: the app's origin, the only place Checkout may return to

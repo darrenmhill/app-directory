@@ -4,6 +4,7 @@ const periodEnd = new Date("2028-01-01T00:00:00Z");
 
 /** Stripe for tests: notes each call by name and gives fixed answers. Signatures are not checked. */
 export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { calls: string[] } {
+  let products = 0;
   const fake: StripeApi = {
     event: (raw) => JSON.parse(raw),
     subscription: async (id) => ({ id, customerId: "cus_1", app: "inziteaudio", email: "a@example.com", renewal: "active", periodEnd }),
@@ -16,6 +17,16 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     refund: async () => {},
     stopRenewal: async () => {},
     cancelNow: async () => {},
+    planSubscription: async (id) => ({
+      id, customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
+      status: "active", tier: "team", interval: "month", extraSeats: 0, periodEnd, scheduleId: null,
+    }),
+    updatePlanNow: async () => {},
+    schedulePlanChange: async () => {},
+    planSchedule: async () => null,
+    releasePlanSchedule: async () => {},
+    portal: async () => "https://billing.stripe.com/p/session/test_1",
+    createProduct: async () => `prod_${++products}`,
     ...overrides,
   };
   const calls: string[] = [];

@@ -7,6 +7,12 @@
 //   { type, payment_intent (.latest_charge .amount_refunded), charge (.amount_refunded) }
 // Charge: id, payment_intent, amount, amount_refunded
 // Tax calculation: tax_amount_exclusive, tax_breakdown[0].tax_rate_details.percentage_decimal
+// Plan subscription: metadata.{app,kind,account,tier}, schedule, items.data[] { id, quantity, metadata.role,
+//   price.recurring.interval, price.product (expanded).metadata.role }
+// Subscription schedule: status, current_phase.{start_date,end_date}, phases[] { start_date, end_date, trial_end,
+//   metadata, items[] { price (expanded: recurring.interval, product.metadata.role), quantity, metadata.role } }
+// Updates and schedule phases take price_data with a product ID only (no product_data), so plans
+// are billed under products made once with createProduct.
 import Stripe from "stripe";
 
 export type Renewal = "active" | "cancelling" | "past_due" | "ended";
@@ -14,6 +20,20 @@ export interface SubscriptionFacts { id: string; customerId: string; app: string
 export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date; refundedPence: number }
 export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
 export interface TaxQuote { taxPence: number; ratePercent: number }
+
+export type PlanStatus = "trialing" | Renewal;
+export type PlanInterval = "month" | "year";
+export interface PlanSubscriptionFacts {
+  id: string; customerId: string; app: string | null; kind: string | null; account: string | null; email: string;
+  status: PlanStatus; tier: string | null; interval: PlanInterval | null; extraSeats: number; periodEnd: Date; scheduleId: string | null;
+}
+/** The change waiting in a subscription schedule, from the phase after the current one. */
+export interface PlanScheduleFacts { tier: string | null; interval: PlanInterval | null; extraSeats: number; from: Date }
+/** Prices in pence before VAT, billed under products made with createProduct. */
+export interface PlanItems {
+  base: { productId: string; unitAmount: number; interval: PlanInterval };
+  extra?: { productId: string; unitAmount: number; interval: PlanInterval; quantity: number };
+}
 
 export interface StripeApi {
   /** Throws if the signature is wrong. */
@@ -27,6 +47,19 @@ export interface StripeApi {
   refund(paymentIntentId: string): Promise<void>;
   stopRenewal(subscriptionId: string): Promise<void>;
   cancelNow(subscriptionId: string): Promise<void>;
+  planSubscription(id: string): Promise<PlanSubscriptionFacts>;
+  /** Changes the plan at once and charges the difference pro rata now; fails if it can't be paid. */
+  updatePlanNow(id: string, items: PlanItems, metadata: Record<string, string>): Promise<void>;
+  /** Moves to these items at `from` (the end of the paid period), with no refund or credit. */
+  schedulePlanChange(id: string, items: PlanItems, metadata: Record<string, string>, from: Date): Promise<void>;
+  /** The change waiting in the schedule, or null when there is none. */
+  planSchedule(scheduleId: string): Promise<PlanScheduleFacts | null>;
+  /** Drops a waiting change: the subscription goes on as it is. */
+  releasePlanSchedule(scheduleId: string): Promise<void>;
+  /** Answers the address of a Customer Portal session. */
+  portal(customerId: string, returnUrl: string): Promise<string>;
+  /** Answers the new product's ID. */
+  createProduct(name: string, metadata: Record<string, string>): Promise<string>;
 }
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
@@ -49,6 +82,59 @@ export function subscriptionFacts(s: Stripe.Subscription): SubscriptionFacts {
     renewal: renewalOf(s),
     periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
   };
+}
+
+type Role = "base" | "extra";
+type PlanItemLike = { metadata?: Stripe.Metadata | null; quantity?: number; price: string | Stripe.Price | Stripe.DeletedPrice };
+
+/** Marked on the item, or else on its price's product (which Checkout made). */
+function roleOf(item: PlanItemLike): string | undefined {
+  const product = typeof item.price === "object" && "product" in item.price ? item.price.product : undefined;
+  return item.metadata?.role ?? (typeof product === "object" && "metadata" in product ? product.metadata.role : undefined);
+}
+
+function planItemFacts(items: PlanItemLike[]): { interval: PlanInterval | null; extraSeats: number } {
+  const base = items.find((item) => roleOf(item) === "base");
+  const extra = items.find((item) => roleOf(item) === "extra");
+  const interval: string | undefined = base && typeof base.price === "object" && "recurring" in base.price ? base.price.recurring?.interval : undefined;
+  return {
+    interval: interval === "month" || interval === "year" ? interval : null,
+    extraSeats: extra?.quantity ?? 0,
+  };
+}
+
+/** The email is only there when the customer was expanded, the roles only when the products were. */
+export function planSubscriptionFacts(s: Stripe.Subscription): PlanSubscriptionFacts {
+  const renewal = renewalOf(s);
+  return {
+    id: s.id,
+    customerId: idOf(s.customer)!,
+    app: s.metadata.app ?? null,
+    kind: s.metadata.kind ?? null,
+    account: s.metadata.account ?? null,
+    email: (typeof s.customer === "object" && "email" in s.customer && s.customer.email) || "",
+    status: renewal === "active" && s.status === "trialing" ? "trialing" : renewal,
+    tier: s.metadata.tier ?? null,
+    ...planItemFacts(s.items.data),
+    periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
+    scheduleId: idOf(s.schedule),
+  };
+}
+
+const priceData = ({ productId, unitAmount, interval }: PlanItems["base"]) => ({
+  currency: "gbp",
+  product: productId,
+  unit_amount: unitAmount,
+  recurring: { interval },
+  tax_behavior: "exclusive" as const,
+});
+
+/** The items of the plan's next phase. No extra item with no extra seats. */
+function phaseItems(items: PlanItems): Stripe.SubscriptionScheduleUpdateParams.Phase.Item[] {
+  const role = (r: Role) => ({ metadata: { role: r } });
+  const out: Stripe.SubscriptionScheduleUpdateParams.Phase.Item[] = [{ price_data: priceData(items.base), quantity: 1, ...role("base") }];
+  if (items.extra && items.extra.quantity > 0) out.push({ price_data: priceData(items.extra), quantity: items.extra.quantity, ...role("extra") });
+  return out;
 }
 
 export function chargeFacts(c: Stripe.Charge): ChargeFacts {
@@ -93,7 +179,8 @@ export async function cancelSubscription(stripe: Stripe, id: string): Promise<vo
 // Page rendering waits for this one, so it gives up quickly.
 const WHILE_RENDERING = { timeout: 3000, maxNetworkRetries: 0 };
 
-function adapter(stripe: Stripe, webhookSecret: string): StripeApi {
+/** Exported for tests only. */
+export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi {
   return {
     event: (raw, signature) => stripe.webhooks.constructEvent(raw, signature, webhookSecret),
 
@@ -137,6 +224,83 @@ function adapter(stripe: Stripe, webhookSecret: string): StripeApi {
     },
 
     cancelNow: (subscriptionId) => cancelSubscription(stripe, subscriptionId),
+
+    async planSubscription(id) {
+      return planSubscriptionFacts(await stripe.subscriptions.retrieve(id, { expand: ["items.data.price.product", "customer"] }));
+    },
+
+    async updatePlanNow(id, items, metadata) {
+      // The item IDs are read fresh, so a change never adds a second base or extra item.
+      const current = await stripe.subscriptions.retrieve(id, { expand: ["items.data.price.product"] });
+      const existing = (role: Role) => current.items.data.find((item) => roleOf(item) === role);
+      const [base, extra] = [existing("base"), existing("extra")];
+      const next: Stripe.SubscriptionUpdateParams.Item[] = phaseItems(items).map((item) => {
+        const id = (item.metadata!.role === "base" ? base : extra)?.id;
+        return id ? { id, ...item } : item;
+      });
+      if (extra && !next.some((item) => item.id === extra.id)) next.push({ id: extra.id, deleted: true });
+      await stripe.subscriptions.update(id, {
+        items: next,
+        metadata,
+        proration_behavior: "always_invoice",
+        payment_behavior: "error_if_incomplete",
+      });
+    },
+
+    async schedulePlanChange(id, items, metadata, from) {
+      const subscription = await stripe.subscriptions.retrieve(id);
+      const scheduleId = idOf(subscription.schedule);
+      const schedule = scheduleId
+        ? await stripe.subscriptionSchedules.retrieve(scheduleId)
+        : await stripe.subscriptionSchedules.create({ from_subscription: id });
+      const current = schedule.phases.find((phase) => phase.start_date === schedule.current_phase?.start_date) ?? schedule.phases[0];
+      const start = Math.floor(from.getTime() / 1000);
+      // Only the current phase is kept as it is: a change already waiting is replaced. Tax is
+      // set on each phase so that it doesn't depend on what Stripe copied from the subscription.
+      await stripe.subscriptionSchedules.update(schedule.id, {
+        end_behavior: "release",
+        proration_behavior: "none",
+        phases: [
+          {
+            start_date: current.start_date,
+            end_date: start,
+            automatic_tax: { enabled: true },
+            ...(current.trial_end ? { trial_end: current.trial_end } : {}),
+            ...(current.metadata ? { metadata: current.metadata } : {}),
+            items: current.items.map((item) => ({ price: idOf(item.price)!, quantity: item.quantity, metadata: item.metadata ?? {} })),
+          },
+          {
+            start_date: start,
+            automatic_tax: { enabled: true },
+            duration: { interval: items.base.interval, interval_count: 1 },
+            metadata,
+            items: phaseItems(items),
+          },
+        ],
+      });
+    },
+
+    async planSchedule(scheduleId) {
+      const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId, { expand: ["phases.items.price.product"] });
+      if (schedule.status !== "active" && schedule.status !== "not_started") return null;
+      const currentEnd = schedule.current_phase?.end_date;
+      const next = schedule.phases.find((phase) => currentEnd !== undefined && phase.start_date >= currentEnd);
+      if (!next) return null;
+      return { tier: next.metadata?.tier ?? null, ...planItemFacts(next.items), from: date(next.start_date) };
+    },
+
+    async releasePlanSchedule(scheduleId) {
+      await stripe.subscriptionSchedules.release(scheduleId);
+    },
+
+    async portal(customerId, returnUrl) {
+      const { url } = await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl });
+      return url;
+    },
+
+    async createProduct(name, metadata) {
+      return (await stripe.products.create({ name, metadata })).id;
+    },
   };
 }
 
@@ -147,7 +311,7 @@ export function stripeApi(): StripeApi | null {
   const { STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: webhookSecret } = process.env;
   if (!key || !webhookSecret) return null;
   client ??= new Stripe(key, { apiVersion: Stripe.API_VERSION });
-  return adapter(client, webhookSecret);
+  return stripeAdapter(client, webhookSecret);
 }
 
 export function dashboardUrl(kind: "payments" | "subscriptions", id: string): string {
