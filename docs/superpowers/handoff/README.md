@@ -8,13 +8,11 @@ Where the payments work stands, for the next session. Read this first, then `CLA
 - Buy page `#buy` anchor and the corrected renewal text (`0af838b`).
 - `55e2529`: a licence pass carries `renews` while renewal is active (deployed 1 Jan 2027, Railway SUCCESS).
 
-## On `claude/sweet-curie-r00a06`, pushed, NOT deployed
+## On `saas-plans`, NOT deployed (taken up again on 1 Jan 2027)
 
-- SaaS plans, site half: plan `docs/superpowers/plans/2027-01-01-saas-plans-site.md`, spec `docs/superpowers/specs/2027-01-01-saas-plans-design.md`.
-  - Tasks 1–5 done and reviewed clean (commits `1b858cb` … `fe5e787`, 300 tests pass).
-  - **Next: Task 6 (outbox sender)**, then 7 (admin), 8 (plan-app terms/privacy, shared and generic), 9 (general Inzite terms/privacy + app-specific parts).
-  - Then the whole-branch final review on the most capable model, then ONE fix wave that fixes **every** deferred minor (owner: "Fix all"), then deploy.
-- Ledger with every ruling, owner decision and deferred minor: `handoff/2027-01-01-saas-plans-site/progress.md`. Task briefs, reports and reviews are beside it. (The working copy of these lives in `.superpowers/sdd/…`, which is git-ignored; copy them back there to resume with the subagent-driven-development skill.)
+- The site half of the SaaS plans: Tasks 1–9 are done, merged with `main` (partner codes, payouts, users, downloads by day), and every deferred minor is fixed or ruled on in the ledger.
+- Partner codes, downloads and the users page are for licence apps only.
+- InziteAudio is on sale now, so **ask the owner before deploying**.
 
 ## Owner authority in force
 

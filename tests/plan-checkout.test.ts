@@ -125,6 +125,18 @@ test("Checkout returns only to the app's own origin", async () => {
   assert.deepEqual(api.calls, []);
 });
 
+test("the app's origin may be written with a slash or a path", async () => {
+  const own = process.env.PLAN_APP_ORIGIN_PECC!;
+  for (const written of [`${own}/`, `${own}/org/billing`]) {
+    process.env.PLAN_APP_ORIGIN_PECC = written;
+    // No plan is stored, so an address that is let through gets as far as that
+    assert.deepEqual(await ask({ tier: "nothing" }, fakeStripe()), refused(404, "no_such_plan"), written);
+    assert.deepEqual(await ask({ returnUrl: "https://evil.example.com/org" }, fakeStripe()), refused(400, "bad_return_url"));
+  }
+  process.env.PLAN_APP_ORIGIN_PECC = "not an address";
+  assert.deepEqual(await ask({}, fakeStripe()), refused(400, "bad_return_url"));
+});
+
 test("a plan that isn't offered isn't found", async () => {
   const api = fakeStripe();
   assert.deepEqual(await ask({ tier: "nothing" }, api), refused(404, "no_such_plan"));

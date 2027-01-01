@@ -1,7 +1,7 @@
 // A plan app's terms and privacy policy are published with its first sale: before a plan of it is
 // on sale they are not there, in its pages or in the sitemap.
 import type { MetadataRoute } from "next";
-import { appUrl, findPlanApp, planApps } from "../apps";
+import { findPlanApp, planApps, SITE } from "../apps";
 import { prisma } from "../prisma";
 import { listPlans, planSettings } from "./plans";
 
@@ -18,9 +18,9 @@ export async function publishedPlanApps() {
   return planApps().filter((app) => onSale.some((plan) => plan.app === app.slug));
 }
 
-/** For the sitemap. */
+/** For the sitemap: where `planRewrites` serves them, which is on this site even for an app with its own address. */
 export async function planPages(): Promise<MetadataRoute.Sitemap> {
   return (await publishedPlanApps()).flatMap((app) =>
-    ["/terms", "/privacy"].map((page) => ({ url: appUrl(app) + page, changeFrequency: "monthly" as const, priority: 0.4 })),
+    ["/terms", "/privacy"].map((page) => ({ url: SITE + app.path + page, changeFrequency: "monthly" as const, priority: 0.4 })),
   );
 }

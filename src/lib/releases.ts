@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { z } from "zod";
 import { apps, type AppInfo } from "@/lib/apps";
+import { countDownload, isDownload } from "@/lib/downloads";
 import { prisma } from "@/lib/prisma";
 
 export const MOST_BYTES = 9 * 1024 * 1024;
@@ -64,12 +65,20 @@ export async function currentVersion(app: AppInfo): Promise<string> {
   return (await newestRelease(app.slug))?.version ?? app.version;
 }
 
-/** The disk image of the newest version, or the archive of one version for an update. */
-export async function releaseFile(app: string, build?: number): Promise<Response> {
+/** The disk image of the newest version, or the archive of one version for an update. Counted for `request`. */
+export async function releaseFile(app: string, build?: number, request?: Request): Promise<Response> {
   const isUpdate = build !== undefined;
   const found = await prisma.release.findFirst({ where: { app, build, isPublished: true }, orderBy: { build: "desc" }, omit: { disk: isUpdate, archive: !isUpdate } });
   if (!found) return new Response("There is no such download.", { status: 404 });
-  await prisma.release.update({ where: { id: found.id }, data: { downloads: { increment: 1 } }, select: { id: true } });
+  if (request && isDownload(request)) {
+    try {
+      await countDownload(app, found.version, isUpdate ? "update" : "new");
+      await prisma.release.update({ where: { id: found.id }, data: { downloads: { increment: 1 } }, select: { id: true } });
+    } catch (err) {
+      // A number is never worth a download.
+      console.error(`[Downloads] One of ${app} ${found.version} wasn’t counted:`, err instanceof Error ? err.message : err);
+    }
+  }
   const file = isUpdate ? found.archive : found.disk;
   return new Response(file, {
     headers: {

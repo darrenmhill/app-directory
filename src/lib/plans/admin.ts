@@ -82,9 +82,17 @@ type Users = Pick<PlanInput, "includedUsers" | "maxUsers">;
 
 /** The live subscriptions on the tier, as stored once each one's organisation is locked until the transaction ends. */
 async function lockedOnTier(tx: Prisma.TransactionClient, app: string, tier: string) {
-  for (const { account } of await liveOnTier(app, tier, tx)) await lockOrganisation(tx, app, account);
-  // Read again: an event may have been stored while a lock was waited for
-  return liveOnTier(app, tier, tx);
+  const locked = new Set<string>();
+  // Read again after waiting for locks: an event may have been stored meanwhile, or another organisation may have joined
+  for (;;) {
+    const subs = await liveOnTier(app, tier, tx);
+    const fresh = subs.filter((s) => !locked.has(s.account));
+    if (!fresh.length) return subs;
+    for (const { account } of fresh) {
+      await lockOrganisation(tx, app, account);
+      locked.add(account);
+    }
+  }
 }
 
 /** Whether the change takes this subscription further above the most users, now or once its waiting change is made. */

@@ -142,6 +142,7 @@ export async function sendDue(now: Date, post: Post): Promise<{ sent: number; fa
         }
         error = `HTTP ${status}`;
       } catch (err) {
+        // Also when it was sent but that couldn't be stored: it is sent again, and the app drops what it has
         error = err instanceof Error ? err.message : String(err);
       }
       // Unless a newer notice has superseded it meanwhile.

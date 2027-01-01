@@ -62,8 +62,8 @@ export function planCheckoutParams(
 
 /** Only back to the app itself: exactly its origin. */
 export function isOwnAddress(app: AppInfo, address: string): boolean {
-  const origin = planEnv("PLAN_APP_ORIGIN", app.slug);
-  return !!origin && URL.canParse(address) && new URL(address).origin === origin;
+  const own = planEnv("PLAN_APP_ORIGIN", app.slug) ?? "";
+  return URL.canParse(own) && URL.canParse(address) && /^https?:$/.test(new URL(address).protocol) && new URL(address).origin === new URL(own).origin;
 }
 
 /** Answers the address of a Checkout page for the organisation, or why there is none. */
@@ -86,8 +86,8 @@ export async function startPlanCheckout(request: Request, slug: string, api: Str
 
     const settings = await planSettings(app.slug);
     // A self-service plan's most users is within the app's limit, so it is the only limit on seats.
-    const tooMany = input.extraSeats > 0 && (price.extraPence === null || plan.includedUsers + input.extraSeats > plan.maxUsers!);
-    if (!isSelfService(plan, settings) || tooMany) return refuse(403, "contact_us");
+    const tooMany = () => input.extraSeats > 0 && (price.extraPence === null || plan.includedUsers + input.extraSeats > plan.maxUsers!);
+    if (!isSelfService(plan, settings) || tooMany()) return refuse(403, "contact_us");
     if (await liveSubscription(app.slug, input.account)) return refuse(409, "already_subscribed");
 
     const trialDays = (await hasSubscribed(app.slug, input.account)) ? 0 : settings.trialDays;

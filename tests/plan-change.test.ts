@@ -456,7 +456,7 @@ test("a Stripe call that might not end before the change's lock does is not star
     const { api, seen } = stripe({}, null, {
       // Stripe answers so slowly that the lock's time is almost gone.
       planSubscription: async () => {
-        mock.timers.tick(110_000);
+        mock.timers.tick(140_000);
         return (await stripe().api.planSubscription("sub_1"));
       },
     });

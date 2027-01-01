@@ -233,7 +233,7 @@ test("a plan subscription is fetched with its products and customer", async () =
   assert.deepEqual(sent, [["subscriptions.retrieve", "sub_1", { expand: ["items.data.price.product", "customer"] }, UNDER_LOCK]]);
 });
 
-test("the time limit under the locks fits well within the transaction's 20 seconds", () => {
+test("the time limit under the locks is a small part of any transaction's", () => {
   assert.ok(UNDER_LOCK.timeout! * (UNDER_LOCK.maxNetworkRetries! + 1) < 15_000);
 });
 

@@ -87,8 +87,8 @@ async function syncPlan(
       console.warn(`Stripe subscription ${live.stripeSubscriptionId} is a second one for ${app} organisation ${account}, newer than ${subscriptionId}: cancelled and its payments refunded`);
       inTime(2);
       await api.cancelNow(live.stripeSubscriptionId, UNDER_LOCK);
-      const paid = await tx.payment.findMany({ where: { planSubscriptionId: live.id, stripePaymentIntentId: { not: null } } });
-      for (const payment of paid) {
+      const payments = await tx.payment.findMany({ where: { planSubscriptionId: live.id, stripePaymentIntentId: { not: null } } });
+      for (const payment of payments) {
         if (payment.amountPence <= payment.refundedPence) continue;
         inTime();
         await api.refund(payment.stripePaymentIntentId!, UNDER_LOCK);

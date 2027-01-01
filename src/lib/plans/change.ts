@@ -74,11 +74,11 @@ const isCardFailure = (err: unknown) => err instanceof Stripe.errors.StripeCardE
 /**
  * The lock ends with the transaction, so the transaction must outlast every Stripe call made
  * under it. Each call has `UNDER_LOCK`, and none is started unless its longest time still fits
- * (`deadline`). 120 s fits the usual longest path (read, schedule read, release, upgrade, read
- * again, schedule: 10 requests) with room to spare; a path that makes products as well may run
+ * (`deadline`). 150 s fits the usual longest path (read, schedule read, release, upgrade, read
+ * again, schedule: 10 requests of at most 13 s); a path that makes products as well may run
  * out, and then stops before its next call.
  */
-const WHILE_CHANGING = { maxWait: 10_000, timeout: 120_000 };
+const WHILE_CHANGING = { maxWait: 10_000, timeout: 150_000 };
 
 /** Requests each call makes, for the time check. Any other call is one. */
 const REQUESTS: Partial<Record<keyof StripeApi, number>> = { updatePlanNow: 2, schedulePlanChange: 3, releasePlanSchedule: 2 };
@@ -159,7 +159,7 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
               // Exactly what was waiting, at the prices it had.
               await api.schedulePlanChange(facts.id, await itemsFor(app.slug, waiting, api, [{ choice: waiting, prices: pending!.prices }]), metadata(waiting), pending!.from);
             } catch (again) {
-              console.error(`[Plans] The change waiting for ${facts.id} was lost when an upgrade failed:`, again instanceof Error ? again.message : again);
+              console.error(`[Plans] The change waiting for ${facts.id} was lost: an upgrade did not go through, and it could not be put back:`, again instanceof Error ? again.message : again);
             }
           }
           if (isCardFailure(err)) return refuse(402, "payment_failed");

@@ -10,6 +10,7 @@ import TermsPage from "../src/app/plans/[slug]/terms/page";
 import GeneralPrivacyPage from "../src/app/privacy/page";
 import sitemap from "../src/app/sitemap";
 import GeneralTermsPage from "../src/app/terms/page";
+import { planLegalMetadata } from "../src/components/plan-legal/page";
 import { apps, planApps, routes, type AppInfo } from "../src/lib/apps";
 import { downloadLink, hasAccepted, TERMS_DATE } from "../src/lib/apps/legal";
 import { planPages, publishedPlanApps } from "../src/lib/plans/legal";
@@ -80,6 +81,22 @@ test("with a plan on sale both pages and their sitemap entries are there", async
   for (const page of ["terms", "privacy"]) assert.ok(urls.includes(`https://apps.inzite.com/pecc/${page}`), page);
 });
 
+test("the sitemap lists the address that is served, also when the app has its own", async () => {
+  await team();
+  apps.pecc.host = "pecc.example.com";
+  try {
+    assert.deepEqual((await sitemapUrls()).sort(), ["https://apps.inzite.com/pecc/privacy", "https://apps.inzite.com/pecc/terms"]);
+  } finally {
+    delete apps.pecc.host;
+  }
+});
+
+test("a page that isn't there has no title of its own", async () => {
+  assert.deepEqual(await planLegalMetadata("pecc", "terms"), {});
+  await team();
+  assert.equal((await planLegalMetadata("pecc", "terms")).title, "PE-CC terms");
+});
+
 test("licence apps and unknown names have no plan pages", async () => {
   await team();
   for (const page of [TermsPage, PrivacyPage]) for (const slug of ["inziteaudio", "nothing", "constructor"]) await missing(page, slug);
@@ -125,7 +142,7 @@ test("the terms speak of a trial only when there is one", async () => {
 test("the privacy policy names Stripe, what the app sends and the deletion after a lock", async () => {
   await team();
   const text = await read(PrivacyPage);
-  for (const words of ["Stripe", "organisation’s ID", "email address", "90 days"]) assert.ok(text.includes(words), words);
+  for (const words of ["Stripe", "organisation’s ID", "email address", "90 days", "when you agreed to the terms"]) assert.ok(text.includes(words), words);
 });
 
 test("another plan app gets the same pages from its own plans", async () => {

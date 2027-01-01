@@ -6,6 +6,7 @@ import { after, beforeEach, test } from "node:test";
 
 import { signingKey } from "../src/lib/licensing/pass";
 import { postNotice, retryWait, sendDue } from "../src/lib/plans/outbox";
+import { stateBody } from "../src/lib/plans/state";
 import { prisma } from "../src/lib/prisma";
 
 // These empty the tables, so never where real customers are.
@@ -47,7 +48,8 @@ const row = (id: string) => prisma.planNotice.findUniqueOrThrow({ where: { id } 
 beforeEach(async () => {
   await prisma.planNotice.deleteMany();
   env.PLAN_WEBHOOK_URL_PECC = URL_PECC;
-  env.NODE_ENV = nodeEnv;
+  if (nodeEnv === undefined) delete env.NODE_ENV;
+  else env.NODE_ENV = nodeEnv;
 });
 after(async () => {
   await prisma.planNotice.deleteMany();
@@ -75,6 +77,25 @@ test("a due notice is posted, signed over the exact body, with issued set to the
   // Sent: never again.
   assert.deepEqual(await sendDue(new Date(T.getTime() + HOUR), post), { sent: 0, failed: 0 });
   assert.equal(posted.length, 1);
+});
+
+test("what is posted is the state as it is written for a subscription, except issued", async () => {
+  const plan = await prisma.plan.create({ data: { app: "pecc", tier: "outbox", name: "Outbox", includedUsers: 3, maxUsers: 9, monthlyPence: 100, sortOrder: 1 } });
+  const sub = {
+    id: "x", app: "pecc", account: "org_1", email: "a@example.com", stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_x", tier: "outbox", interval: "month", extraSeats: 2,
+    status: "active", currentPeriodEnd: T, pendingTier: null, pendingInterval: null, pendingExtraSeats: 1, pendingFrom: T, lockedAt: null, duplicateOf: null, version: 7, createdAt: T, updatedAt: T,
+  };
+  try {
+    const body = await stateBody(prisma, sub);
+    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), Object.keys(state(7)).sort());
+    await prisma.planNotice.create({ data: { app: "pecc", account: "org_1", version: 7, body, nextAttemptAt: T, createdAt: T } });
+    const { posted, post } = poster();
+    await sendDue(T, post);
+    assert.deepEqual(JSON.parse(posted[0].body), { ...JSON.parse(body), issued: seconds(T) });
+    assert.deepEqual([JSON.parse(body).seats, JSON.parse(body).pendingSeats], [5, 4]);
+  } finally {
+    await prisma.plan.delete({ where: { id: plan.id } });
+  }
 });
 
 test("a notice not yet due waits", async () => {

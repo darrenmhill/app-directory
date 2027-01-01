@@ -140,7 +140,7 @@ export function findLicenceApp(slug: unknown): AppInfo | undefined {
   return app?.kind === "licence" ? app : undefined;
 }
 
-const SITE = "https://apps.inzite.com";
+export const SITE = "https://apps.inzite.com";
 const pages = ["", "/karaoke", "/buy", "/buy/thanks", "/support", "/download", "/terms", "/privacy", "/key/:token"];
 
 export function appOnHost(host: string | null, among = Object.values(apps)): AppInfo | undefined {

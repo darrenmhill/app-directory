@@ -60,3 +60,9 @@ Task 8: complete (commits ebd1dfa..d886015, review clean). Task 8: minor (deferr
 Ruling (T9): TERMS_DATE moves to 2027-01-01 (InziteAudio buyers accept the moved terms again) — the text moved pages, so asking again is the honest default — cost if wrong: one extra consent click.
 Ruling (T9): no money cap is invented for plan apps; owner/legal decides (listed for the owner).
 Task 9: fix round 1/5 STOPPED (implementer hit the usage limit). Partial edits committed as WIP (1 test failing: 'a plan app's pages…' expects Cloudflare Turnstile). Owner: 'Push' → pushed branch only, not main. Resume: SendMessage to the Task 9 implementer, or a fresh one with task-9-review.md + this WIP commit.
+
+## Taken up again (1 Jan 2027, branch saas-plans)
+
+Merged main into the branch (partner codes, payouts, users, downloads). Task 9: complete (its review's Critical, Important and minors 1-4 were in the WIP commit; the failing test confused PE-CC's own use of Turnstile with the general page's sentence).
+Final wave: fixed — origin written with a slash or path; an organisation joining a tier during a save is locked too; sitemap address for a plan app with its own host; no title for plan pages that aren't there; the privacy text names the time of agreement; 150 s for a plan change; clearer log; pool of 20 with a 10 s wait; the posted notice is tested against stateBody; test clean-ups.
+Ruling: accepted as they are — the brief "ended" notice when a takeover throws after a cancel (the next event puts it right); a trial cancelled before its first event can be taken again (nothing was used); `/plans/<slug>/…` as a third address (canonical tag); pages published on isOnSale alone; a price typed as no number (the number field refuses it); extra seats a plan doesn't price answer contact_us (documented) — cost if wrong: small, each is one local change.

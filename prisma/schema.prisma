@@ -341,3 +341,17 @@ model VersionSeen {
 
   @@index([app, device, at])
 }
+
+// How many times an app was downloaded on a day. Nothing about who.
+model DownloadDay {
+  id      String @id @default(cuid())
+  app     String
+  version String
+  // YYYY-MM-DD in London
+  day     String
+  // new (from the website) or update (by the app itself)
+  kind    String
+  count   Int    @default(0)
+
+  @@unique([app, version, day, kind])
+}

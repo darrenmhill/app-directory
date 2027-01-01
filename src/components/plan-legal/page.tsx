@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { findPlanApp } from "@/lib/apps";
+import { planLegal } from "@/lib/plans/legal";
 
-export function planLegalMetadata(slug: string, page: "terms" | "privacy"): Metadata {
-  const app = findPlanApp(slug);
+export async function planLegalMetadata(slug: string, page: "terms" | "privacy"): Promise<Metadata> {
+  const app = (await planLegal(slug))?.app;
   if (!app) return {};
   const [title, description] = page === "terms"
     ? [`${app.name} terms`, `The terms for using ${app.name}.`]

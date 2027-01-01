@@ -368,6 +368,35 @@ test("a seat change being stored while the plan is saved is waited for, and coun
   assert.deepEqual([(await stored(p.id)).maxUsers, await prisma.planNotice.count()], [10, 0]);
 });
 
+test("an organisation that joins the tier while a lock is waited for is locked too", async () => {
+  const p = await plan({ maxUsers: 10 });
+  await subscription();
+  const hold = (account: string, work: (tx: Parameters<typeof lockOrganisation>[0]) => Promise<unknown>) => {
+    let release!: () => void, locked!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve)), isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const ended = prisma.$transaction(async (tx) => {
+      await lockOrganisation(tx, "pecc", account);
+      await work(tx);
+      locked();
+      await gate;
+    });
+    return { isLocked, done: () => (release(), ended) };
+  };
+  const first = hold("org_1", async () => {});
+  await first.isLocked;
+  const saving = savePlan(app, p.id, { ...good, maxUsers: 8 }, fakeStripe());
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  // It joins now, and is then being given more seats
+  const joined = await subscription({ account: "org_2" });
+  const second = hold("org_2", (tx) => tx.planSubscription.update({ where: { id: joined.id }, data: { extraSeats: 6 } }));
+  await second.isLocked;
+  await first.done();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await second.done();
+  assert.equal((await saving).status, 409);
+  assert.deepEqual([(await stored(p.id)).maxUsers, await prisma.planNotice.count()], [10, 0]);
+});
+
 test("with a subscription already above the most, only a save that makes it worse is refused", async () => {
   const p = await plan();
   // 3 included and 5 extra, above the most of 5
