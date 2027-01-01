@@ -179,3 +179,23 @@
 - [ ] **Step 1:** Failing tests: 404 with no plan on sale; 200 with one; terms contain "90 days", "pro rata", "at the end of the paid period", the trial sentence only when `trialDays > 0`; privacy contains "Stripe".
 - [ ] **Step 2–4:** Implement; green.
 - [ ] **Step 5:** Commit.
+
+### Task 9: General Inzite terms and privacy, app-specific parts
+
+Owner (1 Jan 2027): "There should be general terms and privacy agreements for Inzite and also app specific ones."
+
+**Files:**
+- Create: `src/app/terms/page.tsx`, `src/app/privacy/page.tsx` (general, for every app and the site)
+- Modify: `src/app/apps/inziteaudio/terms/page.tsx`, `src/app/apps/inziteaudio/privacy/page.tsx`, the shared plan-app pages from Task 8, `src/app/sitemap.ts`, site footer, CLAUDE.md
+- Test: `tests/legal.test.ts`
+
+**Interfaces / content:**
+- General terms: who we are (the company sentence already on the InziteAudio terms, moved verbatim: name, England and Wales, number 09266996, address), how to contact us, consumer rights and the limits of liability, changes, law (England and Wales; consumers keep their local protection) — moved from the InziteAudio terms, not rewritten. States that each app's own terms add to these and win where they differ.
+- General privacy: who is responsible (the company), the website and contact form, payments (Stripe as payment processor; Stripe Tax for VAT), emails, who else sees it (Railway, Cloudflare, the email provider, Stripe), the legal bases, rights, the ICO, changes — moved from the InziteAudio privacy page where the text is general.
+- App pages keep only what belongs to that app (InziteAudio: what the app sends, licences, trial record, key links, the country cookie, renewal and price; plan apps: plans, seats, pro rata, lock and 90-day deletion). Each app page opens with one line linking the general page ("These terms add to Inzite's general terms.").
+- Every sentence removed from an app page exists in the general page, word for word or with only "InziteAudio" made general. The review compares them.
+- Texts remain drafts for the owner's lawyer; each page shows its date.
+
+- [ ] Step 1: failing tests — `/terms` and `/privacy` answer 200 and contain the company number; each app page links the general page; the general privacy names Stripe; the InziteAudio pages no longer contain the moved sections.
+- [ ] Step 2–4: implement; `npm test`, `npm run build` green.
+- [ ] Step 5: CLAUDE.md: where the general and the app legal pages are and which text goes where. Commit.
