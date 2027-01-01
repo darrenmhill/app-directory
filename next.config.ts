@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { licenceApps, routes } from "./src/lib/apps";
+import { licenceApps, planApps, planRewrites, routes } from "./src/lib/apps";
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -25,7 +25,8 @@ const nextConfig: NextConfig = {
       { source: "/realmquest2/support", destination: "/realmquest2/support.html" },
     ];
     // Before files, so that "/" of an app's own address is its page
-    return { beforeFiles: licenceApps().flatMap((app) => routes(app).rewrites), afterFiles: sites, fallback: [] };
+    const apps = [...licenceApps().flatMap((app) => routes(app).rewrites), ...planApps().flatMap(planRewrites)];
+    return { beforeFiles: apps, afterFiles: sites, fallback: [] };
   },
 };
 

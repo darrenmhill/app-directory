@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
 import { appOnHost, appUrl, licenceApps, type AppInfo } from "@/lib/apps";
+import { planPages } from "@/lib/plans/legal";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/site";
 
@@ -38,6 +39,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.5,
     },
     ...licenceApps().filter((a) => !a.host).flatMap(appPages),
+    // Empty if the database is unavailable, like the date above
+    ...(await planPages().catch(() => [])),
     ...countsharpPages(origin),
     ...realmquest2Pages(origin),
   ];

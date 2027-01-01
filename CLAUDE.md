@@ -62,6 +62,7 @@ npx prisma db push   # Push schema changes to database
 | `/admin/projects/[id]` | Edit project details + add a screenshot |
 | `/admin/apps/<slug>/plans` | A plan app's plans, prices, trial and self-service limit |
 | `/admin/subscriptions` | Plan subscriptions: cancel, send the state again, open in Stripe |
+| `<plan app path>/terms`, `/privacy` | A plan app's terms and privacy policy, from its first sale |
 | `/api/admin/sync` | Trigger GitHub repo sync |
 
 ### App marketing sites
@@ -168,6 +169,7 @@ A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisat
 - `POST /api/apps/<slug>/plan-portal` `{ account, returnUrl }` → `{ url }` of a Customer Portal session (card, invoices, cancel at period end), for the current subscription, ended too. `returnUrl` as for Checkout. Errors: `bad_return_url`, 404 `none`, 502 `unavailable`
 - `GET /api/apps/<slug>/plan?account=…` (`src/lib/plans/read.ts`), same auth, no body: `{ state, signature }`, where `state` is the exact text a notice carries for the current subscription (the live one, or else the newest that isn't a second), and `signature` its Ed25519 signature in base64url (`signState` in `state.ts`, which the outbox uses too). 404 `none`
 - `GET /api/apps/<slug>/plans`, public (no auth, 60 a minute per visitor, `Cache-Control: public, max-age=300`): `{ selfServeMaxUsers, trialDays, plans: [{ tier, name, includedUsers, maxUsers, monthlyPence, yearlyPence, extraUserMonthlyPence, extraUserYearlyPence, selfService }] }`, only plans on sale, prices before VAT
+- Terms and privacy (`src/components/plan-legal`, `src/lib/plans/legal.ts`): one page each for every plan app, at `<app path>/terms` and `/privacy` and at `/apps/<slug>/terms` and `/privacy` (rewrites to `src/app/plans/[slug]`, `planRewrites`). The terms list the plans on sale, their prices and the trial from the database. Both answer 404, and are left out of the sitemap, until a plan of the app is on sale. Change `CHANGED` in `plan-legal/page.tsx` when their words change. They are drafts for the owner's lawyer
 - Stripe sessions and subscriptions carry `metadata.app` and `metadata.kind` (`licence` or `plan`). A licence one made before this has no `kind`
 - Webhook routing (`handleEvent`): the event's `kind` is read first, from the session's or subscription's metadata, an invoice's copy of its subscription's (else the subscription's `app`), or, for a refund, the `Payment` it is for. Plan events go to `src/lib/plans/webhook.ts` and never reach the licence code; an event for a plan app marked otherwise is ignored and logged
 - Plan events (`handlePlanEvent`) each ask Stripe for the subscription as it is now and store it with `recordPlan` (`src/lib/plans/state.ts`), under locks per subscription and organisation: checkout completed (`paid`, or `no_payment_required` for a trial), subscription updated or deleted (deleted is `ended`), payment failed, invoice paid. The waiting change is read from the subscription's schedule; each pending field is set only when that part changes. Ended stays ended

@@ -112,6 +112,16 @@ interface Route { source: string; destination: string; has?: Host; missing?: Hos
 type Host = { type: "host"; value: string }[];
 
 /**
+ * A plan app's terms and privacy policy, which one route serves for all of them
+ * (src/app/plans/[slug]): under the app's path, and under /apps/<slug>, which apps link to.
+ */
+export function planRewrites({ path, slug }: AppInfo): Route[] {
+  return [path, `/apps/${slug}`].flatMap((start) =>
+    ["/terms", "/privacy"].map((page) => ({ source: start + page, destination: `/plans/${slug}${page}` })),
+  );
+}
+
+/**
  * How an app's pages are reached, for next.config.ts: under its path on this site or, as soon
  * as it has a `host`, only there, with everything else leading to it.
  */
