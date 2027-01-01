@@ -14,14 +14,18 @@ function AppCard({ app }: { app: AppInfo }) {
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const f = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
+    const form = event.currentTarget;
+    const f = Object.fromEntries(new FormData(form)) as Record<string, string>;
     const terms = { pricePence: f.price === "" ? null : Math.round(Number(f.price) * 100), trialDays: Number(f.trialDays), licenceDays: Number(f.licenceDays), maxDevices: Number(f.maxDevices) };
     setSaving(true);
     setMessage(null);
     try {
-      await adminFetch("/api/admin/apps", "PUT", { app: app.slug, ...terms });
+      const { longerTrials: n } = await adminFetch<{ longerTrials: number | null }>("/api/admin/apps", "PUT", { app: app.slug, ...terms, alsoRunningTrials: f.alsoRunningTrials === "on" });
       setSaved({ ...saved, ...terms });
-      setMessage({ text: "Saved. The app’s page shows it now.", isProblem: false });
+      // Chosen each time, never left on.
+      (form.elements.namedItem("alsoRunningTrials") as HTMLInputElement).checked = false;
+      const longer = n === null ? "" : n === 0 ? " No running trial needed extra days." : ` ${n} running ${n === 1 ? "trial is" : "trials are"} longer too.`;
+      setMessage({ text: `Saved. The app’s page shows it now.${longer}`, isProblem: false });
     } catch (e) {
       setMessage({ text: (e as Error).message, isProblem: true });
     }
@@ -41,6 +45,10 @@ function AppCard({ app }: { app: AppInfo }) {
         <label className="text-sm text-gray-600">Free trial, in days<input name="trialDays" type="number" min={1} max={365} required defaultValue={app.trialDays} className={input} /></label>
         <label className="text-sm text-gray-600">Computers for each licence<input name="maxDevices" type="number" min={1} max={50} required defaultValue={app.maxDevices} className={input} /></label>
       </div>
+      <label className="mt-4 flex items-start gap-2 text-sm text-gray-600">
+        <input name="alsoRunningTrials" type="checkbox" className="mt-0.5 h-4 w-4 accent-accent-dark" />
+        <span>Also give the extra days to trials already running<span className="block text-xs text-gray-500">Only makes them longer. Trials that are over stay over.</span></span>
+      </label>
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <button disabled={isSaving} className="rounded-lg bg-accent-dark px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{isSaving ? "Saving…" : "Save"}</button>
         {message && <p role={message.isProblem ? "alert" : "status"} className={`text-sm ${message.isProblem ? "text-red-700" : "text-green-700"}`}>{message.text}</p>}
@@ -59,7 +67,7 @@ export default function AppsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Apps</h1>
-        <p className="mt-1 text-sm text-gray-500">Each app has its own price and terms. A change counts for new trials and licences. Those that people have already stay as they are.</p>
+        <p className="mt-1 text-sm text-gray-500">Each app has its own price and terms. A change counts for new trials and licences. Those that people have already stay as they are, unless you tick the box for running trials.</p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {!apps && !error && <p className="text-gray-500">Loading…</p>}
