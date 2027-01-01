@@ -49,7 +49,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     case "cancel-now":
       return actOnSubscription(id, c.action, stripeApi(), mailer);
     case "new-key": {
-      if (licence.isRevoked) return NextResponse.json({ error: "This licence is revoked." }, { status: 409 });
+      if (licence.isRevoked) return NextResponse.json({ error: "This licence is revoked. Restore it first, then make a new key." }, { status: 409 });
       const emailed = await reissueAndSend(id, mailer);
       if (emailed === null) return NextResponse.json({ error: NO_LINKS }, { status: 503 });
       return NextResponse.json({ ok: true, emailed, email: licence.email });

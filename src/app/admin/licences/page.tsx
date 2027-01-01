@@ -169,7 +169,7 @@ export default function LicencesPage() {
                     <div className="flex flex-wrap gap-2">
                       <button className={small} onClick={() => act(l, { action: "renew" }, `Add a year for ${l.email}?`)}>Add a year</button>
                       <button className={small} onClick={() => act(l, { action: "edit", maxDevices: l.maxDevices + 1 })}>One more Mac</button>
-                      <button className={small} onClick={() => act(l, { action: "new-key" }, "Make a new key? The old one stops working.")}>New key</button>
+                      {!l.isRevoked && <button className={small} onClick={() => act(l, { action: "new-key" }, "Make a new key? The old one stops working.")}>New key</button>}
                       {l.isRevoked
                         ? <button className={small} onClick={() => act(l, { action: "restore" })}>Restore</button>
                         : <button className={`${small} text-red-700`} onClick={() => act(l, { action: "revoke" }, `Revoke the licence of ${l.email}? The app stops within a day, or two weeks if that Mac is offline.${l.stripeSubscriptionId ? " This does not stop Stripe billing. Use Cancel now for that." : ""}`)}>Revoke</button>}
