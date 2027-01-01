@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { licenceApps } from "../src/lib/apps";
 import { isThere } from "../src/lib/screenshot-source";
 import { isPublicAddress, isValidPublicUrl } from "../src/lib/url-validation";
-import { middleware } from "../src/middleware";
+import { config, middleware } from "../src/middleware";
 import { NextRequest } from "next/server";
 import { jsonForScript } from "../src/lib/json-script";
 
@@ -38,4 +38,18 @@ test("pages can't run text as code, and the admin's are never stored", () => {
   assert.equal(get("/administer").get("cache-control"), null);
   assert.ok(!jsonForScript({ a: "</script><script>" }).includes("<"));
   assert.ok(!/__html: JSON\.stringify/.test(readFileSync("src/app/page.tsx", "utf8")));
+});
+
+test("only scripts this answer names can run, and each answer names another", () => {
+  const policy = () => middleware(new NextRequest("https://apps.inzite.com/")).headers.get("content-security-policy")!;
+  const script = policy().match(/script-src ([^;]+);/)![1];
+  assert.match(script, /'nonce-[A-Za-z0-9+/=]{20,}' 'strict-dynamic'/);
+  assert.ok(!script.includes("unsafe-inline"));
+  assert.notEqual(policy(), policy());
+});
+
+test("uploads skip the gate that keeps bodies in memory, and nothing else does", () => {
+  const gate = new RegExp(`^${config.matcher[0]}$`);
+  for (const path of ["/api/admin/releases", "/api/admin/projects/abc/screenshot", "/logo.svg"]) assert.ok(!gate.test(path), path);
+  for (const path of ["/", "/admin", "/api/admin/releases/abc", "/api/admin/projects/abc", "/api/admin/projects/abc/screenshot/x", "/api/admin/licences", "/api/admin/releasesx"]) assert.ok(gate.test(path), path);
 });

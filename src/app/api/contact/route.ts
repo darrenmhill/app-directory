@@ -4,7 +4,7 @@ import { sendEmail } from "@/lib/mail";
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-json";
 import { SlidingLimit } from "@/lib/sliding-limit";
-import { passesTurnstile } from "@/lib/turnstile";
+import { passesTurnstile, turnstileSecret } from "@/lib/turnstile";
 import { NextRequest, NextResponse } from "next/server";
 
 const HOUR = 60 * 60 * 1000;
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     );
   if (!perVisitor.allow(getClientKey(request))) return tooMany();
 
-  const secret = process.env.TURNSTILE_SECRET_KEY;
+  const secret = turnstileSecret();
   if (secret) {
     const passed = await passesTurnstile(turnstileToken, secret).catch(
       logFailure("Failed to run the security check")

@@ -14,6 +14,11 @@ export class SlidingLimit {
     return this.uses.size;
   }
 
+  /** Whether `allow` would say yes, without a use. */
+  hasRoom(key: string, now = Date.now()): boolean {
+    return (this.uses.get(key) ?? []).filter((t) => now - t < this.windowMs).length < this.max;
+  }
+
   allow(key: string, now = Date.now()): boolean {
     // Once per window rather than every call, so a flood can't make this slow
     if (now - this.lastCleared >= this.windowMs) {

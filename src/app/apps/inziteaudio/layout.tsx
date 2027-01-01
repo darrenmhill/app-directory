@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { apps, appUrl } from "@/lib/apps";
@@ -20,10 +21,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f3f7f8" }, { media: "(prefers-color-scheme: dark)", color: "#0b222a" }] };
 
 export default async function InziteAudioLayout({ children }: { children: React.ReactNode }) {
-  const home = await basePath(app);
+  const home = await basePath(app), nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <div className="flex min-h-screen flex-col ia bg-(--ia-page) text-(--ia-text)">
-      <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      {/* Browsers hide the number from scripts, so React would see a difference */}
+      <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript }} />
       <header className="mx-auto flex w-full max-w-6xl items-center gap-6 px-5 py-5">
         <Link href={home || "/"} className="mr-auto rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
           {/* eslint-disable @next/next/no-img-element */}

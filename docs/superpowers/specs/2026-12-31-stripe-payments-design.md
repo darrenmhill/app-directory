@@ -19,7 +19,7 @@ Start sales of app licences through Stripe. InziteAudio is the first app. The sa
 
 - Partial refunds from the admin panel (use the Stripe dashboard; the result is recorded).
 - Coupons, trials inside Stripe (the app's own trial stays as it is), one-off payments, upgrades between plans.
-- Disputes (`charge.dispute.*`): not handled automatically. The admin acts in Stripe.
+- Disputes: when the bank takes the money back (`charge.dispute.funds_withdrawn`) the licence is revoked and its billing ends. The admin can restore it.
 - Customer accounts or passwords on this site.
 - VAT reverse charge for business buyers (tax ID collection): off. One Checkout setting turns it on later.
 
@@ -148,7 +148,6 @@ Owner tasks in the Stripe dashboard: make the webhook endpoint for the events ab
 - Prices are before VAT (`tax_behavior: exclusive`), owner decision: net income per sale is the same everywhere; the buyer's total changes with their VAT rate. The pages show the total for the visitor's country (see "Price text"); Checkout charges by billing address.
 - Stripe charges for Tax Calculation API calls may apply; the 24-hour cache keeps them few. Owner to check current Stripe Tax pricing.
 - No VAT reverse charge for business buyers.
-- Disputes not handled automatically.
 - Builder to confirm against current Stripe documentation: the maximum recurring interval, where the current period end is in the pinned API version (subscription item vs subscription), the event payload fields used, the product tax code, which address fields Checkout must collect for Stripe Tax, and the restricted-key permissions that automatic tax needs.
 
 ## Left to the builder

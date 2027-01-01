@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { findLicenceApp } from "@/lib/apps";
 import { verifyAdmin } from "@/lib/auth";
+import { isFromAnotherSite } from "@/lib/same-site";
 import { prisma } from "@/lib/prisma";
 import { addRelease, MOST_BYTES } from "@/lib/releases";
 
@@ -10,6 +11,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if (isFromAnotherSite(request)) return NextResponse.json({ error: "CSRF validation failed" }, { status: 403 });
   if (!(await verifyAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const form = await request.formData().catch(() => null);
   const app = findLicenceApp(form?.get("app")), disk = form?.get("disk"), update = form?.get("update");

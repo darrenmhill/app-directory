@@ -3,6 +3,10 @@ import { licenceApps, planApps, planRewrites, routes } from "./src/lib/apps";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Kept in memory for src/middleware.ts before anything is checked. No form here is near this.
+  experimental: { proxyClientMaxBodySize: "1mb" },
+  // Uploads pass by src/middleware.ts, which does this for the rest
+  headers: async () => ["/api/admin/releases", "/api/admin/projects/:id/screenshot"].map((source) => ({ source, headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Content-Type-Options", value: "nosniff" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] })),
   // Pictures are made at the size they are shown, so turn off the public /_next/image endpoint
   images: { unoptimized: true },
   serverExternalPackages: ["@prisma/client"],

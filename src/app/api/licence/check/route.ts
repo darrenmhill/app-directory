@@ -9,6 +9,9 @@ import { SlidingLimit } from "@/lib/sliding-limit";
 
 const often = new SlidingLimit(60, 60_000);
 
+// Enough for a school or an office behind one address, and too few to fill the database.
+const newTrials = new SlidingLimit(30, 24 * 3600_000);
+
 const question = z.object({
   app: z.string().max(60),
   device: z.string().regex(/^[0-9a-f]{64}$/),
@@ -18,10 +21,12 @@ const question = z.object({
 });
 
 export async function POST(request: NextRequest) {
-  if (!often.allow(getClientKey(request))) return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  const visitor = getClientKey(request);
+  if (!often.allow(visitor)) return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   const read = await readJson(request, 4096), parsed = question.safeParse(read.ok ? read.body : null);
   const app = findLicenceApp(parsed.data?.app);
   if (!parsed.success || !app) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const answer = await check({ ...parsed.data, app: await withTerms(app) });
+  const answer = await check({ ...parsed.data, app: await withTerms(app) }, new Date(), () => newTrials.allow(visitor));
+  if (!answer) return NextResponse.json({ error: "Too many new trials" }, { status: 429 });
   return NextResponse.json(answer, { headers: { "Cache-Control": "no-store" } });
 }

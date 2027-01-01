@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { after, beforeEach, mock, test } from "node:test";
 import { NextRequest } from "next/server";
 import { PATCH } from "../src/app/api/admin/releases/[id]/route";
-import { GET as list } from "../src/app/api/admin/releases/route";
+import { GET as list, POST as upload } from "../src/app/api/admin/releases/route";
 import { GET as updateInfo } from "../src/app/api/apps/[slug]/update/route";
 import { addRelease, compareVersions, currentVersion, newestRelease, parseVersion, releaseFile } from "../src/lib/releases";
 import { apps } from "../src/lib/apps";
@@ -197,4 +197,10 @@ test("asking only for a download's details sends no file, and many at once read 
   assert.deepEqual(await read(), disk);
   await prisma.release.updateMany({ data: { isPublished: false } });
   assert.equal((await releaseFile("inziteaudio")).status, 404);
+});
+
+test("another website can't upload through the admin's browser", async () => {
+  signIn();
+  const send = (origin: string) => upload(new NextRequest("https://apps.inzite.com/api/admin/releases", { method: "POST", headers: { origin, host: "apps.inzite.com" }, body: new FormData() }));
+  assert.deepEqual([(await send("https://evil.example")).status, (await send("null")).status, (await send("https://apps.inzite.com")).status], [403, 403, 400]);
 });

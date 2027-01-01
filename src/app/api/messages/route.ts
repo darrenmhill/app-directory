@@ -6,7 +6,7 @@ import { sendEmail } from "@/lib/mail";
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-json";
 import { SlidingLimit } from "@/lib/sliding-limit";
-import { passesTurnstile } from "@/lib/turnstile";
+import { passesTurnstile, turnstileSecret } from "@/lib/turnstile";
 
 const HOUR = 3600_000;
 const perVisitor = new SlidingLimit(5, HOUR), everyone = new SlidingLimit(100, HOUR), emails = new SlidingLimit(30, HOUR);
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   // People don't see this field; programs that fill in forms do.
   if (website) return NextResponse.json({ ok: true });
   if (!perVisitor.allow(getClientKey(request))) return no("That was a lot of messages. Please try again in an hour.", 429);
-  const secret = process.env.TURNSTILE_SECRET_KEY;
+  const secret = turnstileSecret();
   if (secret) {
     const passed = await passesTurnstile(turnstileToken, secret).catch(() => null);
     if (!passed) return no(passed === null ? "The security check isn’t working right now. Please try again later." : "The security check didn’t pass. Please try again.", passed === null ? 503 : 403);

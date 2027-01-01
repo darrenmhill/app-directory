@@ -128,11 +128,18 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
 
 type Refund = Pick<ChargeFacts, "paymentIntentId" | "refundedPence"> & { id: string | null };
 
+/** The bank took the money back for the buyer. The admin can restore the licence if that is settled. */
+async function chargeDisputed(charge: Pick<ChargeFacts, "paymentIntentId"> & { id: string | null }, api: StripeApi, send: SendKey) {
+  const payment = await paymentOf(charge);
+  if (payment?.licence) await endLicence(payment.licence, api, send);
+}
+
+const paymentOf = async (charge: Pick<ChargeFacts, "paymentIntentId"> & { id: string | null }) =>
+  (charge.id ? await prisma.payment.findFirst({ where: { stripeChargeId: charge.id }, include: { licence: true } }) : null) ??
+  (charge.paymentIntentId ? await prisma.payment.findFirst({ where: { stripePaymentIntentId: charge.paymentIntentId }, include: { licence: true } }) : null);
+
 async function chargeRefunded(charge: Refund, api: StripeApi, send: SendKey) {
-  const include = { licence: true };
-  const payment =
-    (charge.id ? await prisma.payment.findFirst({ where: { stripeChargeId: charge.id }, include }) : null) ??
-    (charge.paymentIntentId ? await prisma.payment.findFirst({ where: { stripePaymentIntentId: charge.paymentIntentId }, include }) : null);
+  const payment = await paymentOf(charge);
   if (!payment) return;
 
   const full = charge.refundedPence >= payment.amountPence;
@@ -142,10 +149,11 @@ async function chargeRefunded(charge: Refund, api: StripeApi, send: SendKey) {
       data: { refundedPence: charge.refundedPence, status: full ? "refunded" : "partly_refunded" },
     });
   }
-  if (!full || !payment.licence) return;
+  if (full && payment.licence) await endLicence(payment.licence, api, send);
+}
 
-  // Done again on a repeat, in case it failed part way.
-  const { id, stripeSubscriptionId } = payment.licence;
+/** Stops the key and the billing. Done again on a repeat, in case it failed part way. */
+async function endLicence({ id, stripeSubscriptionId }: { id: string; stripeSubscriptionId: string | null }, api: StripeApi, send: SendKey) {
   // Not waited for: a slow mail server would make Stripe give up on this answer and send again.
   await revoke(id, send, { renewal: "ended" }, false);
   // Fails if Stripe can't cancel, so that the event comes again: it would go on billing.
@@ -190,6 +198,11 @@ async function marks(event: Stripe.Event, api: StripeApi): Promise<Marks | null>
       if (!payment) return null;
       return { app: payment.app, kind: payment.planSubscriptionId ? "plan" : "licence" };
     }
+    case "charge.dispute.funds_withdrawn": {
+      const { charge, payment_intent } = event.data.object;
+      const payment = await recordedPayment({ id: idOf(charge) ?? "", paymentIntentId: idOf(payment_intent) });
+      return payment && { app: payment.app, kind: payment.planSubscriptionId ? "plan" : "licence" };
+    }
     default:
       return { app: null, kind: null };
   }
@@ -221,5 +234,8 @@ export async function handleEvent(event: Stripe.Event, api: StripeApi, send: Sen
       return setRenewal(event.data.object.id, "ended");
     case "charge.refunded":
       return chargeRefunded(chargeFacts(event.data.object), api, send);
+    // Not "created", which can be only a question from the bank.
+    case "charge.dispute.funds_withdrawn":
+      return chargeDisputed({ id: idOf(event.data.object.charge), paymentIntentId: idOf(event.data.object.payment_intent) }, api, send);
   }
 }

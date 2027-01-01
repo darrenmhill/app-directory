@@ -7,7 +7,7 @@ import { readCapped } from "../read-json";
 import type { SlidingLimit } from "../sliding-limit";
 import { boughtCookie, boughtToken } from "./bought";
 import { recurringFor } from "./interval";
-import { findCode, type Code } from "./codes";
+import { tryCode, type Code } from "./codes";
 import { offerCheckout } from "./offers";
 import type { StripeApi } from "./stripe";
 
@@ -64,12 +64,13 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
   const found = findLicenceApp(slug), app = found && (await withTerms(found));
   if (!app || !isSellable(app)) return refuse(404);
 
-  const form = new URLSearchParams(body.toString("utf8")), typed = form.get("code")?.trim(), code = typed ? await findCode(typed, app) : null;
+  const form = new URLSearchParams(body.toString("utf8")), typed = form.get("code")?.trim(), tried = typed ? await tryCode(typed, app, getClientKey(request)) : null, code = tried === "busy" ? null : tried;
   const back = (problem: string) => seeOther(`${appUrl(app)}/buy?problem=${problem}${code ? `&code=${code.code}` : ""}`);
   if (!api) return back("unavailable");
   if (!limit.allow(getClientKey(request))) return back("busy");
   if (form.get("consent") !== "yes") return back("consent");
   // The buyer expects a discount, so never the full price without a word.
+  if (tried === "busy") return back("busy");
   if (typed && !code) return back("code");
 
   try {

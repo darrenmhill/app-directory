@@ -1,9 +1,11 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { apps, length, priceText } from "@/lib/apps";
 import { withTerms } from "@/lib/apps/terms";
 import { basePath } from "@/lib/apps/base";
 import { isSellable } from "@/lib/payments/checkout";
-import { findCode } from "@/lib/payments/codes";
+import { addressKey } from "@/lib/client-ip";
+import { tryCode } from "@/lib/payments/codes";
 import { recurringFor } from "@/lib/payments/interval";
 import { stripeApi } from "@/lib/payments/stripe";
 import { CountryPrice } from "../country-price";
@@ -24,8 +26,9 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
   const recurring = recurringFor(app.licenceDays);
   const onSale = stripeApi() !== null && recurring !== null && isSellable(app);
   const { country, problem: sentBack, code: typed } = await searchParams;
-  const code = onSale && typed ? await findCode(typed, app) : null;
-  const problem = onSale && typed && !code ? "code" : sentBack;
+  const tried = onSale && typed ? await tryCode(typed, app, addressKey((await headers()).get("x-real-ip") ?? "")) : null;
+  const code = tried === "busy" ? null : tried;
+  const problem = tried === "busy" ? "busy" : onSale && typed && !code ? "code" : sentBack;
   const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
   return (
     <main className="mx-auto max-w-3xl px-5 py-16">

@@ -1,5 +1,6 @@
 // What a code does at the checkout, whoever gave it: a partner's, or an offer.
 import type { AppInfo } from "../apps";
+import { SlidingLimit } from "../sliding-limit";
 import { findOffer } from "./offers";
 import { couponFor, discounted } from "./partner-terms";
 import { findPartner } from "./partners";
@@ -34,4 +35,15 @@ export async function findCode(typed: unknown, app: AppInfo): Promise<Code | nul
   // Named by what it takes off: after a change of price there is none until it is made, and never a wrong sum.
   const coupon = offer.firstPence === 0 ? couponFor(100) : off ? `first-payment-minus-${off}` : null;
   return { code: offer.code, firstPence: price - off, coupon, marks: { offer: offer.id }, offerId: offer.id, renews: offer.renews };
+}
+
+// On globalThis, as the page and the checkout load this module separately.
+const wrongCodes = ((globalThis as unknown as { wrongCodes?: SlidingLimit }).wrongCodes ??= new SlidingLimit(20, 3600_000));
+
+/** The same for a visitor, who after too many wrong codes is told nothing for a while. */
+export async function tryCode(typed: unknown, app: AppInfo, visitor: string, wrong = wrongCodes): Promise<Code | "busy" | null> {
+  if (!wrong.hasRoom(visitor)) return "busy";
+  const code = await findCode(typed, app);
+  if (!code) wrong.allow(visitor);
+  return code;
 }

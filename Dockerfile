@@ -14,8 +14,9 @@ RUN npx prisma generate && npm run build
 # Only to bring the database up to date before a deployment: see migrate.sh
 FROM base AS tools
 WORKDIR /tools
-COPY package-lock.json ./lock.json
-RUN npm init -y >/dev/null && npm install --no-audit --no-fund $(node -p "const p=require('./lock.json').packages; ['prisma','dotenv'].filter(n=>p['node_modules/'+n]).map(n=>n+'@'+p['node_modules/'+n].version).join(' ')")
+COPY package.json package-lock.json ./
+# Exactly what the lockfile has, as this runs with the address of the real database
+RUN npm ci --omit=dev --no-audit --no-fund
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 

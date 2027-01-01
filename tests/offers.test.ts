@@ -8,6 +8,7 @@ import { GET, PATCH, POST } from "../src/app/api/admin/offers/route";
 import { POST as addPartner } from "../src/app/api/admin/partners/route";
 import { appUrl, apps } from "../src/lib/apps";
 import { startCheckout } from "../src/lib/payments/checkout";
+import { tryCode } from "../src/lib/payments/codes";
 import { findOffer, offerCheckout } from "../src/lib/payments/offers";
 import { FIRST_PAYMENTS } from "../src/lib/payments/partner-terms";
 import { subscriptionFacts } from "../src/lib/payments/stripe";
@@ -238,4 +239,15 @@ test("many waiting for one offer leave the database to everyone else", async () 
   go();
   assert.equal(other, 1);
   assert.equal((await Promise.all(buyers)).filter(Boolean).length, 40);
+});
+
+test("codes can't be guessed without end, and right ones don't count", () => {
+  const tries = new SlidingLimit(3, 1000);
+  return (async () => {
+    const { code } = await add();
+    for (let i = 0; i < 5; i++) assert.ok(await tryCode(code, app, "a", tries));
+    for (let i = 0; i < 3; i++) assert.equal(await tryCode(`WRONG${i}`, app, "a", tries), null);
+    assert.equal(await tryCode(code, app, "a", tries), "busy");
+    assert.ok(await tryCode(code, app, "b", tries));
+  })();
 });

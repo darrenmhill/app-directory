@@ -1,4 +1,5 @@
 import { verifyAdmin } from "@/lib/auth";
+import { isFromAnotherSite } from "@/lib/same-site";
 import { detectImageType, MAX_IMAGE_BYTES } from "@/lib/image-upload";
 import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -7,6 +8,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (isFromAnotherSite(request)) return NextResponse.json({ error: "CSRF validation failed" }, { status: 403 });
   if (!(await verifyAdmin())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -66,9 +68,10 @@ export async function POST(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (isFromAnotherSite(request)) return NextResponse.json({ error: "CSRF validation failed" }, { status: 403 });
   if (!(await verifyAdmin())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

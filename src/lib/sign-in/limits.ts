@@ -1,13 +1,16 @@
 import { LoginRateLimit } from "../login-rate-limit";
+import { SlidingLimit } from "../sliding-limit";
 
+const fresh = () => ({ password: new LoginRateLimit(), code: new LoginRateLimit(), passkey: new LoginRateLimit(), everyone: new SlidingLimit(30, 3600_000) });
 // On globalThis, as Next.js can load this module separately for each route.
-const store = globalThis as unknown as { signInLimits?: Record<"password" | "code" | "passkey", LoginRateLimit> };
-const fresh = () => ({ password: new LoginRateLimit(), code: new LoginRateLimit(), passkey: new LoginRateLimit() });
+const store = globalThis as unknown as { signInLimits?: ReturnType<typeof fresh> };
 
 export const limits = {
   get password() { return (store.signInLimits ??= fresh()).password; },
   get code() { return (store.signInLimits ??= fresh()).code; },
   get passkey() { return (store.signInLimits ??= fresh()).passkey; },
+  /** Wrong passwords from all addresses together. Past it nobody is locked out, but each must pass the bot check. */
+  get everyone() { return (store.signInLimits ??= fresh()).everyone; },
   reset() { store.signInLimits = fresh(); },
 };
 

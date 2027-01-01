@@ -1,3 +1,4 @@
+import { turnstileSecret } from "@/lib/turnstile";
 import { findLicenceApp } from "@/lib/apps";
 import { requestLostKey } from "@/lib/licensing/lost-key";
 import { mailer } from "@/lib/payments/key-email";
@@ -9,5 +10,5 @@ const perEmail = new SlidingLimit(3, HOUR), perVisitor = new SlidingLimit(3, HOU
 /** Where the support page's "I lost my key" form goes. */
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   if (!findLicenceApp((await params).slug)) return Response.json({ error: "There is no such app." }, { status: 404 });
-  return requestLostKey(request, { send: mailer, perEmail, perVisitor, turnstileSecret: process.env.TURNSTILE_SECRET_KEY });
+  return requestLostKey(request, { send: mailer, perEmail, perVisitor, turnstileSecret: turnstileSecret() });
 }

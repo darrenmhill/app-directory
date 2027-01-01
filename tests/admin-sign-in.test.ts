@@ -257,3 +257,34 @@ test("the sign-in steps can be reached without a session, and nothing else under
   const status = (path: string) => middleware(new NextRequest(`${ORIGIN}${path}`, { method: "POST" })).status;
   assert.deepEqual(["/api/admin/login", "/api/admin/login/code", "/api/admin/login/passkey", "/api/admin/security", "/api/admin/loginx", "/api/admin/login/other"].map(status), [200, 200, 200, 401, 401, 401]);
 });
+
+test("after many wrong passwords from anywhere, a person has to show they are one", async () => {
+  process.env.TURNSTILE_SECRET_KEY = "secret";
+  process.env.TURNSTILE_SITE_KEY = "site";
+  const asked = mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => Response.json({ success: JSON.parse(String(init.body)).response === "person" }));
+  try {
+    const wrong = await Promise.all(Array.from({ length: 60 }, (_, i) => call(signIn, { ...password, password: "wrong" }, `198.51.100.${i}`)));
+    assert.equal(wrong.filter(([status]) => status === 401).length, 30);
+    assert.equal(asked.mock.callCount(), 0);
+    assert.deepEqual(await call(signIn, password, "203.0.113.200"), [403, { error: "Please pass the check below, then sign in again.", siteKey: "site" }]);
+    assert.equal((await call(signIn, { ...password, turnstileToken: "robot" }, "203.0.113.200"))[0], 403);
+    assert.deepEqual(await call(signIn, { ...password, turnstileToken: "person" }, "203.0.113.200"), [200, { ok: true }]);
+  } finally {
+    asked.mock.restore();
+    delete process.env.TURNSTILE_SECRET_KEY;
+    delete process.env.TURNSTILE_SITE_KEY;
+  }
+});
+
+test("with another server secret an old authenticator app is refused, not a fault", async () => {
+  const secret = await withApp();
+  await turnOn();
+  jar.clear();
+  const told = mock.method(console, "error", () => {});
+  process.env.COOKIE_SECRET = "another";
+  await call(signIn, password);
+  assert.equal((await call(signInCode, { code: totpAt(secret, Date.now()) }))[0], 401);
+  assert.equal(told.mock.callCount(), 1);
+  process.env.COOKIE_SECRET = "test-secret";
+  told.mock.restore();
+});

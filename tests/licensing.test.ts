@@ -100,3 +100,12 @@ test("one payment makes one licence, and no key is stored", async () => {
   assert.ok(!JSON.stringify(await prisma.licence.findMany()).includes(first.key!.replaceAll("-", "")) && !JSON.stringify(await prisma.licence.findMany()).includes(first.key!));
   assert.equal(Buffer.from(publicKey(), "base64").length, 32);
 });
+
+test("one address can't start trials without end, and trials that run go on", async () => {
+  const no = () => false;
+  assert.equal(await check({ app, device: device(1), nonce }, start, no), null);
+  assert.equal(await prisma.trial.count(), 0);
+  assert.equal(await prisma.versionSeen.count({ where: { device: device(1) } }), 0);
+  open((await check({ app, device: device(1), nonce }, start))!);
+  open((await check({ app, device: device(1), nonce }, hours(1), no))!);
+});

@@ -23,12 +23,16 @@ export type Answer = { pass: string; kind: Pass["kind"] } | { problem: Problem; 
 
 const seconds = (d: Date) => Math.floor(d.getTime() / 1000);
 
-/** What an app may do on this computer now. The first question starts its trial. */
-export async function check(q: Question, now = new Date()): Promise<Answer> {
-  return q.key ? checkKey(q, q.key, now) : checkTrial(q, now);
+/** What an app may do on this computer now. The first question starts its trial, or answers null if that isn't allowed now. */
+export async function check(q: Question, now?: Date): Promise<Answer>;
+export async function check(q: Question, now: Date, mayStart: () => boolean): Promise<Answer | null>;
+export async function check(q: Question, now = new Date(), mayStart = () => true): Promise<Answer | null> {
+  return q.key ? checkKey(q, q.key, now) : checkTrial(q, now, mayStart);
 }
 
-async function checkTrial({ app, device, nonce, version = "" }: Question, now: Date): Promise<Answer> {
+async function checkTrial({ app, device, nonce, version = "" }: Question, now: Date, mayStart: () => boolean): Promise<Answer | null> {
+  const isKnown = await prisma.trial.count({ where: { app: app.slug, device } });
+  if (!isKnown && !mayStart()) return null;
   await noteVersion(app.slug, device, version, now);
   // The first start counts, whatever is deleted or reinstalled on the computer since.
   const trial = await prisma.trial.upsert({

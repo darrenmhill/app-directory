@@ -46,7 +46,14 @@ export async function startApp(): Promise<string | null> {
 async function spendAppCode(code: string, isTotpReady: boolean): Promise<boolean> {
   const found = await row();
   if (!found?.totpSecret || found.isTotpReady !== isTotpReady) return false;
-  const step = verifyTotp(open(found.totpSecret), code, Date.now(), found.totpStep);
+  let secret: string;
+  try {
+    secret = open(found.totpSecret);
+  } catch {
+    console.error("[SECURITY] The authenticator app's secret can't be read: COOKIE_SECRET has changed. Sign in with a passkey, or set ADMIN_TWO_STEP to off, then set the app up again.");
+    return false;
+  }
+  const step = verifyTotp(secret, code, Date.now(), found.totpStep);
   // Only one of two at once moves it on.
   return step !== null && (await prisma.adminSignIn.updateMany({ where: { id: ID, totpStep: { lt: step } }, data: { totpStep: step, isTotpReady: true } })).count === 1;
 }

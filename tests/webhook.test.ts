@@ -61,6 +61,7 @@ async function revokedNotices() {
   for (let i = 0; i < 200 && !(await prisma.licenceNotice.count({ where })); i++) await new Promise((done) => setTimeout(done, 10));
   return prisma.licenceNotice.count({ where });
 }
+const disputed = (type: string, extra: object = {}) => event(`charge.dispute.${type}`, { id: "dp_1", charge: "ch_1", payment_intent: "pi_1", amount: 1199, ...extra });
 const counts = async () => [await prisma.licence.count(), await prisma.payment.count()];
 
 async function assertBought(sent: [string, Mail][]) {
@@ -433,4 +434,19 @@ test("a licence payment is new or a renewal, never a change", async () => {
   const api = fakeStripe({ invoice: async (i) => invoiceFacts(i.id, { kind: "change" }) });
   await handleEvent(paid(), api, recorder().send);
   assert.equal((await prisma.payment.findFirstOrThrow()).kind, "renewal");
+});
+
+test("a payment the bank took back stops the licence and its billing, and a question from the bank doesn't", async () => {
+  const api = fakeStripe({ subscription: async () => subFacts(), invoice: twoYears }), { sent, send } = recorder();
+  await handleEvent(paid(), api, send);
+  await handleEvent(disputed("created"), api, send);
+  assert.equal((await licence()).isRevoked, false);
+  await handleEvent(disputed("funds_withdrawn", { charge: "ch_other", payment_intent: null }), api, send);
+  assert.equal((await licence()).isRevoked, false);
+  await handleEvent(disputed("funds_withdrawn"), api, send);
+  const l = await licence();
+  assert.deepEqual([l.isRevoked, l.renewal], [true, "ended"]);
+  assert.ok(api.calls.includes("cancelNow"));
+  assert.equal(await revokedNotices(), 1);
+  assert.ok(sent.length);
 });
