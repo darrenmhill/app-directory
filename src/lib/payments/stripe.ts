@@ -43,10 +43,13 @@ export interface PlanItems {
 /** How long a call may take, for calls made while a transaction holds locks. */
 export type CallOptions = Pick<Stripe.RequestOptions, "timeout" | "maxNetworkRetries">;
 /**
- * For calls made while a plan event's transaction (20 seconds) holds its locks: two tries of at
- * most 6 seconds, so a slow Stripe fails the transaction cleanly and Stripe sends the event again.
+ * For calls made while a plan event's transaction holds its locks: two tries of at most 6
+ * seconds. This bounds each call; the plan webhook also checks, before each call, that the
+ * longest it can take (`UNDER_LOCK_LONGEST_MS`) still fits in the transaction.
  */
 export const UNDER_LOCK: CallOptions = { timeout: 6_000, maxNetworkRetries: 1 };
+/** The longest one call with `UNDER_LOCK` can take: both tries, and the SDK's wait of at most 0.5 s between them, rounded up. */
+export const UNDER_LOCK_LONGEST_MS = UNDER_LOCK.timeout! * (UNDER_LOCK.maxNetworkRetries! + 1) + 1_000;
 
 export interface StripeApi {
   /** Throws if the signature is wrong. */

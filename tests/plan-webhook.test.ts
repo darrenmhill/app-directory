@@ -520,6 +520,54 @@ test("a subscription never paid for that ends tells the app nothing and uses up 
   assert.deepEqual([(await rows()).length, await prisma.planNotice.count(), await hasSubscribed("pecc", "org_1")], [0, 0, false]);
 });
 
+test("a paid subscription first seen already ended is stored as ended, with its payment, and uses up the trial", async () => {
+  const { api } = stripe({ sub_p1: { status: "ended" } });
+  // Its Checkout, delayed, finds nothing paid to store; the invoice then brings the money.
+  await handle(completed({ payment_status: "paid" }), api);
+  await handle(invoiceEvent("invoice.paid"), api);
+  await handle(invoiceEvent("invoice.paid"), api);
+  await handle(deleted(), api);
+  const subs = await rows();
+  const payments = await prisma.payment.findMany();
+  assert.deepEqual(subs.map((s) => [s.status, s.duplicateOf]), [["ended", null]]);
+  assert.deepEqual(payments.map((p) => [p.planSubscriptionId, p.amountPence, p.kind]), [[subs[0].id, 2400, "new"]]);
+  assert.deepEqual((await notices()).map((n) => n.state.status), ["ended"]);
+  assert.equal(await hasSubscribed("pecc", "org_1"), true);
+
+  // A refund that comes later finds the payment.
+  await handle(refunded(2400), api);
+  assert.equal((await prisma.payment.findFirstOrThrow()).status, "refunded");
+});
+
+test("a takeover that runs out of time under the locks stops before calling Stripe again, changes nothing, and works when sent again", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const realNow = Date.now.bind(Date);
+  let skew = 0, slow = false;
+  t.mock.method(Date, "now", () => realNow() + skew);
+  const { api, cancelled, refundedIntents } = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "active", tier: "starter", created: made(2) } }, {
+    invoice: async (i) => invoice(i.id, { subscriptionId: "sub_p2", paymentIntentId: "pi_p2" }),
+  });
+  await handle(completed({ payment_status: "paid", subscription: "sub_p2" }), api);
+  await handle(invoiceEvent("invoice.paid", "in_p2", "sub_p2"), api);
+  const before = await rows();
+
+  // Reading the stored (newer) subscription takes 20 seconds: no time is left to cancel it.
+  const planSubscription = api.planSubscription;
+  api.planSubscription = async (id) => {
+    if (slow && id === "sub_p2") skew += 20_000;
+    return planSubscription(id);
+  };
+  slow = true;
+  await assert.rejects(handle(completed({ payment_status: "paid" }), api), /Out of time under the locks/);
+  assert.deepEqual([cancelled, refundedIntents], [[], []]);
+  assert.deepEqual(await rows(), before);
+
+  slow = false;
+  await handle(completed({ payment_status: "paid" }), api);
+  assert.deepEqual([cancelled, refundedIntents], [["sub_p2"], ["pi_p2"]]);
+  assert.deepEqual((await rows()).map((s) => [s.stripeSubscriptionId, s.status]), [["sub_p2", "ended"], ["sub_p1", "active"]]);
+});
+
 test("only the first paid invoice is new, even side by side, or when it is an upgrade during a trial", async () => {
   const kinds: Record<string, "new" | "renewal" | "change"> = { in_trial: "new", in_up: "change", in_more: "change", in_next: "renewal" };
   const { api } = stripe({ sub_p1: { status: "active" } }, {

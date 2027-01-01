@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
 import Stripe from "stripe";
 
-import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, UNDER_LOCK, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, UNDER_LOCK, UNDER_LOCK_LONGEST_MS, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -224,6 +224,11 @@ test("a plan subscription is fetched with its products and customer", async () =
 
 test("the time limit under the locks fits well within the transaction's 20 seconds", () => {
   assert.ok(UNDER_LOCK.timeout! * (UNDER_LOCK.maxNetworkRetries! + 1) < 15_000);
+});
+
+test("the longest call under the locks covers both tries and the SDK's wait between them", () => {
+  // The SDK waits at most 0.5 s before its first retry (initial delay 0.5 s, never doubled for one retry).
+  assert.ok(UNDER_LOCK_LONGEST_MS >= UNDER_LOCK.timeout! * (UNDER_LOCK.maxNetworkRetries! + 1) + 500);
 });
 
 test("a charge is read with what has been refunded, and cancels and refunds can be given a time limit", async () => {

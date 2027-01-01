@@ -4,7 +4,7 @@ import type Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
 import { findApp } from "../apps";
 import type { ChargeFacts, InvoiceFacts, PlanSubscriptionFacts, StripeApi } from "../payments/stripe";
-import { chargeFacts, UNDER_LOCK } from "../payments/stripe";
+import { chargeFacts, UNDER_LOCK, UNDER_LOCK_LONGEST_MS } from "../payments/stripe";
 import { prisma } from "../prisma";
 import { lockOrganisation, lockSubscription, recordPlan, type PlanFacts } from "./state";
 
@@ -16,13 +16,31 @@ function checked(facts: PlanSubscriptionFacts): facts is PlanFacts {
 }
 
 /**
- * A transaction holds its locks while Stripe is asked, which takes a few seconds at worst. The
- * locks are per subscription and per organisation, and plan events are few, so waiting is rare;
- * Prisma's default of 5 seconds would fail a slow Stripe answer, so it is longer. Calls made
- * under the locks give up well before it (`UNDER_LOCK`), so a slow Stripe fails the transaction
- * cleanly and Stripe sends the event again.
+ * A transaction holds its locks while Stripe is asked. The locks are per subscription and per
+ * organisation, and plan events are few, so waiting is rare; Prisma's default of 5 seconds would
+ * fail a slow Stripe answer, so it is longer.
+ *
+ * Each call under the locks gives up after `UNDER_LOCK_LONGEST_MS` at worst, and a takeover
+ * makes several in a row, so a limit per call is not enough. Before each call, `inTime` checks
+ * that the longest it can take, and a margin, still fit in what is left of the transaction;
+ * if not, it throws before calling, the transaction is rolled back, and Stripe sends the event
+ * again. The clock starts before the transaction does (and before any wait for a lock), so it
+ * runs ahead of Prisma's. The limit leaves room for a takeover: a `cancelNow` (which may have to
+ * read the subscription after a refused cancel: two calls) can still start 12 s in.
  */
-const WHILE_STRIPE_IS_ASKED = { timeout: 20_000 };
+const WHILE_STRIPE_IS_ASKED = { timeout: 40_000 };
+const MARGIN_MS = 2_000;
+
+/** Throws, before a Stripe call that might not end before the transaction does, so that Stripe sends the event again. */
+function deadline(timeout: number) {
+  const started = Date.now();
+  return (calls = 1) => {
+    const elapsed = Date.now() - started;
+    if (elapsed + calls * UNDER_LOCK_LONGEST_MS + MARGIN_MS > timeout) {
+      throw new Error(`Out of time under the locks (${elapsed} ms of ${timeout} ms): Stripe will send the event again`);
+    }
+  };
+}
 
 /**
  * Stores the subscription as Stripe has it now, and the invoice's payment with it when there is
@@ -36,16 +54,19 @@ const WHILE_STRIPE_IS_ASKED = { timeout: 20_000 };
  *
  * Answers a null ID, storing nothing, for a subscription that isn't a plan's, for one whose
  * first payment hasn't gone through (`incomplete`), and for one first seen already ended by an
- * organisation that has never had one (never paid for: it tells the app nothing and uses up no
- * trial). Throws if Stripe or the database fails.
+ * organisation that has never had one, unless the event is an invoice with money on it (never
+ * paid for: it tells the app nothing and uses up no trial). One that was paid is stored as
+ * ended with its payment, and the app is told it ended. Throws if Stripe or the database fails.
  */
 async function syncPlan(
   subscriptionId: string,
   api: StripeApi,
   { email: fallbackEmail = "", ended = false, invoice }: { email?: string; ended?: boolean; invoice?: InvoiceFacts } = {},
 ): Promise<{ id: string | null; duplicate: boolean; facts: PlanSubscriptionFacts }> {
+  const inTime = deadline(WHILE_STRIPE_IS_ASKED.timeout);
   const result = await prisma.$transaction(async (tx) => {
     await lockSubscription(tx, subscriptionId);
+    inTime();
     const facts = await api.planSubscription(subscriptionId);
     if (!checked(facts)) {
       console.warn(`Stripe subscription ${subscriptionId} is not a plan this site sells (app ${facts.app}, kind ${facts.kind}, account ${facts.account}): ignored`);
@@ -54,13 +75,15 @@ async function syncPlan(
     // Final, whatever Stripe answers.
     if (ended) facts.status = "ended";
     if (facts.status === "incomplete") return { id: null, duplicate: false, facts };
-    const pending = facts.scheduleId && facts.status !== "ended" ? await api.planSchedule(facts.scheduleId) : null;
+    const pending = facts.scheduleId && facts.status !== "ended" ? (inTime(), await api.planSchedule(facts.scheduleId)) : null;
     const email = facts.email || fallbackEmail;
     const { app, account } = facts;
 
     await lockOrganisation(tx, app, account);
     const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: subscriptionId }, select: { duplicateOf: true } });
-    if (!stored && facts.status === "ended" && !(await tx.planSubscription.count({ where: { app, account } }))) return { id: null, duplicate: false, facts };
+    // Never paid for: no row, no notice, no trial used. An invoice with money on it was paid, so its subscription is stored, ended, with the payment.
+    const paid = !!invoice && invoice.amountPence > 0;
+    if (!stored && !paid && facts.status === "ended" && !(await tx.planSubscription.count({ where: { app, account } }))) return { id: null, duplicate: false, facts };
 
     let outcome: { id: string; duplicate: boolean };
     const live = stored ? null : await tx.planSubscription.findFirst({ where: { app, account, status: { not: "ended" } } });
@@ -68,15 +91,20 @@ async function syncPlan(
       outcome = { id: await recordPlan(facts, pending, email, tx), duplicate: true };
     } else if (!live) {
       outcome = { id: await recordPlan(facts, pending, email, tx), duplicate: false };
-    } else if ((await api.planSubscription(live.stripeSubscriptionId)).created <= facts.created) {
+    } else if ((inTime(), await api.planSubscription(live.stripeSubscriptionId)).created <= facts.created) {
       console.warn(`Stripe subscription ${subscriptionId} is a second one for ${app} organisation ${account}: cancelled, and its payments refunded`);
       outcome = { id: await recordPlan(facts, pending, email, tx, { duplicateOf: live.id }), duplicate: true };
     } else {
       // The stored one is the newer: it is cancelled and refunded first, so that a failure leaves it as it was.
       console.warn(`Stripe subscription ${live.stripeSubscriptionId} is a second one for ${app} organisation ${account}, newer than ${subscriptionId}: cancelled and its payments refunded`);
+      inTime(2);
       await api.cancelNow(live.stripeSubscriptionId, UNDER_LOCK);
       const paid = await tx.payment.findMany({ where: { planSubscriptionId: live.id, stripePaymentIntentId: { not: null } } });
-      for (const payment of paid) if (payment.amountPence > payment.refundedPence) await api.refund(payment.stripePaymentIntentId!, UNDER_LOCK);
+      for (const payment of paid) {
+        if (payment.amountPence <= payment.refundedPence) continue;
+        inTime();
+        await api.refund(payment.stripePaymentIntentId!, UNDER_LOCK);
+      }
       outcome = { id: await recordPlan(facts, pending, email, tx, { replacing: live.id }), duplicate: false };
     }
     if (invoice) await recordPayment(tx, outcome.id, invoice);
