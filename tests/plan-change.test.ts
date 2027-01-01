@@ -368,3 +368,83 @@ test("the plans on sale are public, before VAT", async () => {
   assert.equal((await publicPlans(visitor(), "pecc", one)).status, 200);
   assert.deepEqual(await answer(await publicPlans(visitor(), "pecc", one)), refused(429, "busy"));
 });
+
+// Prices kept, and the period's end after an upgrade
+
+const bought = { base: { productId: "prod_old", unitAmount: 1800 }, extra: { productId: "prod_old_extra", unitAmount: 450 } };
+
+test("a seat change keeps what the subscription is billed at, even after the plan's price has changed", async () => {
+  await subscription();
+  const more = stripe({ prices: bought });
+  assert.deepEqual(await seats(3, more.api), accepted);
+  assert.deepEqual(more.seen, [{
+    name: "updatePlanNow",
+    args: ["sub_1", { base: { ...bought.base, interval: "month" }, extra: { ...bought.extra, interval: "month", quantity: 3 } }, meta("team")],
+  }]);
+
+  const fewer = stripe({ prices: bought });
+  assert.deepEqual(await seats(0, fewer.api), accepted);
+  assert.deepEqual(fewer.seen, [{ name: "schedulePlanChange", args: ["sub_1", { base: { ...bought.base, interval: "month" } }, meta("team"), periodEnd] }]);
+
+  // The first extra seat on a subscription that had none is at the plan's price now.
+  const first = stripe({ extraSeats: 0, prices: { base: bought.base, extra: null } });
+  assert.deepEqual(await seats(1, first.api), accepted);
+  const ids = await products();
+  assert.deepEqual(first.seen[0].args[1], { base: { ...bought.base, interval: "month" }, extra: { productId: ids.extra!, unitAmount: 500, interval: "month", quantity: 1 } });
+});
+
+test("another tier or interval takes the plan's prices now, for both items", async () => {
+  await subscription();
+  const tier = stripe({ prices: bought });
+  assert.deepEqual(await change({ tier: "pro", interval: "month" }, tier.api), accepted);
+  const interval = stripe({ prices: bought });
+  assert.deepEqual(await change({ tier: "team", interval: "year" }, interval.api), accepted);
+  const ids = await products();
+  assert.deepEqual(tier.seen[0].args[1], { base: { productId: ids.pro!, unitAmount: 3000, interval: "month" }, extra: { productId: ids.extra!, unitAmount: 400, interval: "month", quantity: 1 } });
+  assert.deepEqual(interval.seen[0].args[1], { base: { productId: ids.team!, unitAmount: 20000, interval: "year" }, extra: { productId: ids.extra!, unitAmount: 5000, interval: "year", quantity: 1 } });
+});
+
+test("a change put back after a refused card is exactly what was waiting", async () => {
+  await subscription({ extraSeats: 2, pendingExtraSeats: 0, pendingFrom: periodEnd });
+  const waitingPrices = { base: { productId: "prod_waiting", unitAmount: 1900 }, extra: null };
+  const declined = new Stripe.errors.StripeCardError({ type: "card_error", code: "card_declined", message: "declined" });
+  const { api, seen } = stripe({ extraSeats: 2, prices: bought }, { tier: "team", interval: "month", extraSeats: 0, from: periodEnd, prices: waitingPrices }, {
+    updatePlanNow: async () => { throw declined; },
+  });
+  assert.deepEqual(await change({ tier: "pro", interval: "month" }, api), refused(402, "payment_failed"));
+  assert.deepEqual(seen.at(-1), { name: "schedulePlanChange", args: ["sub_1", { base: { productId: "prod_waiting", unitAmount: 1900, interval: "month" } }, meta("team"), periodEnd] });
+});
+
+test("what still waits after monthly to yearly starts at the end of the paid year", async () => {
+  await subscription({ extraSeats: 2, pendingExtraSeats: 0, pendingFrom: periodEnd });
+  const yearEnd = new Date("2029-01-01T00:00:00Z");
+  let updated = false;
+  const month = stripe({ extraSeats: 2 }, { tier: "team", interval: "month", extraSeats: 0, from: periodEnd });
+  const facts = await month.api.planSubscription("sub_1");
+  const { api, seen } = stripe({ extraSeats: 2 }, { tier: "team", interval: "month", extraSeats: 0, from: periodEnd }, {
+    // Stripe moves the period on when the interval changes.
+    planSubscription: async () => (updated ? { ...facts, interval: "year", periodEnd: yearEnd, scheduleId: null } : facts),
+    updatePlanNow: async () => { updated = true; },
+  });
+  assert.deepEqual(await change({ tier: "team", interval: "year" }, api), accepted);
+  const ids = await products();
+  assert.deepEqual(seen.at(-1), { name: "schedulePlanChange", args: ["sub_1", { base: { productId: ids.team!, unitAmount: 20000, interval: "year" } }, meta("team"), yearEnd] });
+});
+
+test("the plan API's endpoints share one limit per app", async () => {
+  delete process.env.STRIPE_SECRET_KEY;
+  const routes = await Promise.all([
+    import("../src/app/api/apps/[slug]/plan-checkout/route"),
+    import("../src/app/api/apps/[slug]/plan-change/route"),
+    import("../src/app/api/apps/[slug]/plan-seats/route"),
+    import("../src/app/api/apps/[slug]/plan-portal/route"),
+  ]);
+  const { GET } = await import("../src/app/api/apps/[slug]/plan/route");
+  const params = Promise.resolve({ slug: "pecc" });
+  for (let i = 0; i < 60; i++) {
+    // No Stripe: each is counted, then refused as not on sale.
+    const response = await routes[i % 4].POST(request("plan-change", {}), { params });
+    assert.equal(response.status, 503);
+  }
+  assert.deepEqual(await answer(await GET(get("plan?account=org_1"), { params })), refused(429, "busy"));
+});

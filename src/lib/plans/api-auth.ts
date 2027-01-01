@@ -2,7 +2,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { findApp, type AppInfo } from "../apps";
 import { readJson } from "../read-json";
-import type { SlidingLimit } from "../sliding-limit";
+import { SlidingLimit } from "../sliding-limit";
 
 const MAX_BODY_BYTES = 8_192;
 
@@ -10,6 +10,15 @@ const MAX_BODY_BYTES = 8_192;
 export const planEnv = (name: "PLAN_SECRET" | "PLAN_APP_ORIGIN", slug: string) => process.env[`${name}_${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`];
 
 export const refuse = (status: number, error: string) => Response.json({ error }, { status });
+
+/** An organisation's ID in the app. */
+export const ACCOUNT_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * 60 requests a minute per app, across all of its plan API endpoints. Kept on globalThis so that
+ * every route shares it, however the routes are bundled.
+ */
+export const planApiLimit: SlidingLimit = ((globalThis as { planApiLimit?: SlidingLimit }).planApiLimit ??= new SlidingLimit(60, 60_000));
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 

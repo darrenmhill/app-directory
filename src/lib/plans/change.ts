@@ -5,10 +5,10 @@ import type { Plan } from "@/generated/prisma/client";
 import Stripe from "stripe";
 import { z } from "zod";
 import type { AppInfo } from "../apps";
-import type { PlanInterval, PlanItems, PlanScheduleFacts, StripeApi } from "../payments/stripe";
+import type { PlanInterval, PlanItemPrices, PlanItems, PlanScheduleFacts, StripeApi } from "../payments/stripe";
 import { prisma } from "../prisma";
 import type { SlidingLimit } from "../sliding-limit";
-import { planRequest, refuse } from "./api-auth";
+import { ACCOUNT_PATTERN, planRequest, refuse } from "./api-auth";
 import { isOwnAddress } from "./checkout";
 import { currentSubscription, findPlan, hasSubscribed, isSelfService, liveSubscription, planSettings, priceFor } from "./plans";
 import { ensurePlanProducts } from "./products";
@@ -45,11 +45,27 @@ function refusal(choice: PlanChoice, held: string, settings: { selfServeMaxUsers
   return !isSelfService(choice.plan, settings) || tooMany ? refuse(403, "contact_us") : null;
 }
 
-async function itemsFor(app: string, { plan, interval, extraSeats }: PlanChoice, api: StripeApi): Promise<PlanItems> {
-  const products = await ensurePlanProducts(app, plan, api);
+/** A choice Stripe already bills, with what its items are billed at. */
+interface Billed { choice: PlanChoice; prices?: PlanItemPrices }
+
+/**
+ * The items for a choice. Of the same tier and interval as one already billed, each item keeps
+ * what it is billed at (a price changed in the admin panel since applies to new subscriptions
+ * only); an item it doesn't have yet, or another tier or interval, takes the plan's prices now.
+ */
+async function itemsFor(app: string, choice: PlanChoice, api: StripeApi, billed: Billed[]): Promise<PlanItems> {
+  const { plan, interval, extraSeats } = choice;
+  const same = billed.find((b) => b.choice.plan.tier === plan.tier && b.choice.interval === interval)?.prices;
+  let products: Awaited<ReturnType<typeof ensurePlanProducts>> | undefined;
+  const made = async () => (products ??= await ensurePlanProducts(app, plan, api));
   const { basePence, extraPence } = priceFor(plan, interval)!;
-  const items: PlanItems = { base: { productId: products.baseProductId, unitAmount: basePence, interval } };
-  if (extraSeats > 0) items.extra = { productId: products.extraProductId!, unitAmount: extraPence!, interval, quantity: extraSeats };
+
+  const base = same?.base ?? { productId: (await made()).baseProductId, unitAmount: basePence };
+  const items: PlanItems = { base: { ...base, interval } };
+  if (extraSeats > 0) {
+    const extra = same?.extra ?? { productId: (await made()).extraProductId!, unitAmount: extraPence! };
+    items.extra = { ...extra, interval, quantity: extraSeats };
+  }
   return items;
 }
 
@@ -107,7 +123,6 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
       }
 
       const metadata = (choice: PlanChoice) => ({ app: app.slug, kind: "plan", account, tier: choice.plan.tier });
-      const from = facts.periodEnd;
       let released = false;
       if (facts.scheduleId && (now || !atPeriodEnd)) {
         await api.releasePlanSchedule(facts.scheduleId);
@@ -115,11 +130,12 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
       }
       if (now) {
         try {
-          await api.updatePlanNow(facts.id, await itemsFor(app.slug, afterNow, api), metadata(afterNow));
+          await api.updatePlanNow(facts.id, await itemsFor(app.slug, afterNow, api, [{ choice: current, prices: facts.prices }]), metadata(afterNow));
         } catch (err) {
           if (released && waiting) {
             try {
-              await api.schedulePlanChange(facts.id, await itemsFor(app.slug, waiting, api), metadata(waiting), pending!.from);
+              // Exactly what was waiting, at the prices it had.
+              await api.schedulePlanChange(facts.id, await itemsFor(app.slug, waiting, api, [{ choice: waiting, prices: pending!.prices }]), metadata(waiting), pending!.from);
             } catch (again) {
               console.error(`[Plans] The change waiting for ${facts.id} was lost when an upgrade failed:`, again instanceof Error ? again.message : again);
             }
@@ -128,7 +144,18 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
           throw err;
         }
       }
-      if (atPeriodEnd) await api.schedulePlanChange(facts.id, await itemsFor(app.slug, next, api), metadata(next), from);
+      if (atPeriodEnd) {
+        // After an upgrade the subscription is read again: monthly to yearly moves the period's end
+        // to the end of the paid year, where what still waits must start.
+        const billedNow = now ? await api.planSubscription(facts.id) : facts;
+        const billed = [{ choice: afterNow, prices: billedNow.prices }, ...(waiting ? [{ choice: waiting, prices: pending!.prices }] : [])];
+        try {
+          await api.schedulePlanChange(facts.id, await itemsFor(app.slug, next, api, billed), metadata(next), billedNow.periodEnd);
+        } catch (err) {
+          if (now) console.error(`[Plans] ${facts.id} was changed at once, but what waits for the period's end was not scheduled (the app can ask again):`, err instanceof Error ? err.message : err);
+          throw err;
+        }
+      }
       return Response.json({ accepted: true }, { status: 202 });
     },
     // Stripe is asked under the lock, and may be slow.
@@ -136,7 +163,7 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
   );
 }
 
-const account = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const account = z.string().regex(ACCOUNT_PATTERN);
 const changeQuestion = z.object({ account, tier: z.string().min(1).max(64), interval: z.enum(["month", "year"]) });
 const seatsQuestion = z.object({ account, extraSeats: z.int().min(0).max(10_000) });
 const portalQuestion = z.object({ account, returnUrl: z.string().max(2048) });

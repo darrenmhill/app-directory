@@ -5,12 +5,12 @@ import { z } from "zod";
 import type { AppInfo } from "../apps";
 import { priceData, type PlanInterval, type PlanItems, type StripeApi } from "../payments/stripe";
 import type { SlidingLimit } from "../sliding-limit";
-import { planEnv, planRequest, refuse } from "./api-auth";
+import { ACCOUNT_PATTERN, planEnv, planRequest, refuse } from "./api-auth";
 import { findPlan, hasSubscribed, isSelfService, liveSubscription, planSettings, priceFor } from "./plans";
 import { ensurePlanProducts } from "./products";
 
 const question = z.object({
-  account: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  account: z.string().regex(ACCOUNT_PATTERN),
   email: z.email().max(254),
   tier: z.string().min(1).max(64),
   interval: z.enum(["month", "year"]),

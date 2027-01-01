@@ -3,11 +3,9 @@ import { findApp } from "../apps";
 import { getClientKey } from "../client-ip";
 import { prisma } from "../prisma";
 import type { SlidingLimit } from "../sliding-limit";
-import { planCaller, refuse } from "./api-auth";
+import { ACCOUNT_PATTERN, planCaller, refuse } from "./api-auth";
 import { currentSubscription, isSelfService, listPlans, planSettings } from "./plans";
 import { signState, stateBody } from "./state";
-
-const accountPattern = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * `GET plan?account=…`, with the app's secret: `{ state, signature }`, where `state` is the exact
@@ -18,7 +16,7 @@ export async function askPlanState(request: Request, slug: string, limit: Slidin
   const app = await planCaller(request, slug, limit);
   if (app instanceof Response) return app;
   const account = new URL(request.url).searchParams.get("account");
-  if (!account || !accountPattern.test(account)) return refuse(400, "bad_request");
+  if (!account || !ACCOUNT_PATTERN.test(account)) return refuse(400, "bad_request");
   try {
     const sub = await currentSubscription(app.slug, account);
     if (!sub) return refuse(404, "none");

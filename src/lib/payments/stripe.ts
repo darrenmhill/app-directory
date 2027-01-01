@@ -8,9 +8,9 @@
 // Charge: id, payment_intent, amount, amount_refunded
 // Tax calculation: tax_amount_exclusive, tax_breakdown[0].tax_rate_details.percentage_decimal
 // Plan subscription: metadata.{app,kind,account,tier}, schedule, items.data[] { id, quantity, metadata.role,
-//   price.recurring.interval, price.product (expanded).metadata.role }
+//   price.unit_amount, price.recurring.interval, price.product (expanded).{id,metadata.role} }
 // Subscription schedule: status, current_phase.{start_date,end_date}, phases[] { start_date, end_date, trial_end,
-//   metadata, items[] { price (expanded: recurring.interval, product.metadata.role), quantity, metadata.role } }
+//   metadata, items[] { price (expanded: unit_amount, recurring.interval, product.{id,metadata.role}), quantity, metadata.role } }
 // Updates and schedule phases take price_data with a product ID only (no product_data), so plans
 // are billed under products made once with createProduct.
 import Stripe from "stripe";
@@ -31,9 +31,15 @@ export interface PlanSubscriptionFacts {
   status: PlanStatus; tier: string | null; interval: PlanInterval | null; extraSeats: number; periodEnd: Date; scheduleId: string | null;
   /** When Stripe made it: of two for one organisation, the older is kept. */
   created: Date;
+  /** What its items are billed at now (unknown: priced as the plan is now). */
+  prices?: PlanItemPrices;
 }
 /** The change waiting in a subscription schedule, from the phase after the current one. */
-export interface PlanScheduleFacts { tier: string | null; interval: PlanInterval | null; extraSeats: number; from: Date }
+export interface PlanScheduleFacts { tier: string | null; interval: PlanInterval | null; extraSeats: number; from: Date; prices?: PlanItemPrices }
+/** An item's price in pence before VAT, under its product. */
+export interface ItemPrice { productId: string; unitAmount: number }
+/** Null for an item that isn't there, or whose price can't be read. */
+export interface PlanItemPrices { base: ItemPrice | null; extra: ItemPrice | null }
 /** Prices in pence before VAT, billed under products made with createProduct. */
 export interface PlanItems {
   base: { productId: string; unitAmount: number; interval: PlanInterval };
@@ -112,13 +118,22 @@ function roleOf(item: PlanItemLike): string | undefined {
   return item.metadata?.role ?? (typeof product === "object" && "metadata" in product ? product.metadata.role : undefined);
 }
 
-function planItemFacts(items: PlanItemLike[]): { interval: PlanInterval | null; extraSeats: number } {
+/** Its unit amount and product, when its price was expanded. */
+function itemPrice(item: PlanItemLike | undefined): ItemPrice | null {
+  const price = item?.price;
+  if (typeof price !== "object" || !("unit_amount" in price) || typeof price.unit_amount !== "number") return null;
+  const productId = idOf(price.product as string | { id: string } | null);
+  return productId ? { productId, unitAmount: price.unit_amount } : null;
+}
+
+function planItemFacts(items: PlanItemLike[]): { interval: PlanInterval | null; extraSeats: number; prices: PlanItemPrices } {
   const base = items.find((item) => roleOf(item) === "base");
   const extra = items.find((item) => roleOf(item) === "extra");
   const interval: string | undefined = base && typeof base.price === "object" && "recurring" in base.price ? base.price.recurring?.interval : undefined;
   return {
     interval: interval === "month" || interval === "year" ? interval : null,
     extraSeats: extra?.quantity ?? 0,
+    prices: { base: itemPrice(base), extra: itemPrice(extra) },
   };
 }
 
@@ -221,12 +236,12 @@ export async function refundPayment(stripe: Stripe, paymentIntentId: string, opt
  * Drops a schedule's waiting change. One already released (or otherwise finished) counts as
  * done; any other failure is thrown.
  */
-export async function releaseSchedule(stripe: Stripe, scheduleId: string): Promise<void> {
+export async function releaseSchedule(stripe: Stripe, scheduleId: string, options?: CallOptions): Promise<void> {
   try {
-    await stripe.subscriptionSchedules.release(scheduleId);
+    await stripe.subscriptionSchedules.release(scheduleId, {}, options);
   } catch (err) {
     if (!(err instanceof Stripe.errors.StripeInvalidRequestError)) throw err;
-    const { status } = await stripe.subscriptionSchedules.retrieve(scheduleId);
+    const { status } = await stripe.subscriptionSchedules.retrieve(scheduleId, {}, options);
     if (status === "active" || status === "not_started") throw err;
   }
 }
@@ -346,7 +361,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
       return { tier: next.metadata?.tier ?? null, ...planItemFacts(next.items), from: date(next.start_date) };
     },
 
-    releasePlanSchedule: (scheduleId) => releaseSchedule(stripe, scheduleId),
+    releasePlanSchedule: (scheduleId) => releaseSchedule(stripe, scheduleId, UNDER_LOCK),
 
     async portal(customerId, returnUrl) {
       const { url } = await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl });

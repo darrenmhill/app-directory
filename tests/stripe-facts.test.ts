@@ -140,7 +140,7 @@ const planItem = (role: string, quantity: number, interval = "month", where: "it
   quantity,
   current_period_end: periodEnd,
   metadata: where === "item" ? { role } : {},
-  price: { id: `price_${role}`, recurring: { interval }, product: { id: `prod_${role}`, metadata: where === "product" ? { role } : {} } },
+  price: { id: `price_${role}`, unit_amount: role === "base" ? 20000 : 5000, recurring: { interval }, product: { id: `prod_${role}`, metadata: where === "product" ? { role } : {} } },
 });
 const planSub = (fields: object = {}) =>
   subscription({
@@ -156,6 +156,8 @@ test("a plan subscription is read into its tier, interval and extra seats", () =
     id: "sub_1", customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
     status: "active", tier: "team", interval: "year", extraSeats: 2, periodEnd: new Date(periodEnd * 1000), scheduleId: null,
     created: new Date(1_790_000_000_000),
+    // What its items are billed at now, so that a change can keep them.
+    prices: { base: { productId: "prod_base", unitAmount: 20000 }, extra: { productId: "prod_extra", unitAmount: 5000 } },
   });
   assert.equal(planSubscriptionFacts(planSub({ schedule: "sub_sched_1" })).scheduleId, "sub_sched_1");
   assert.equal(planSubscriptionFacts(planSub({ schedule: { id: "sub_sched_2" } })).scheduleId, "sub_sched_2");
@@ -342,18 +344,21 @@ test("a pending change is read from the phase after the current one", async () =
   const next = {
     start_date: periodEnd, end_date: periodEnd + 2_600_000, metadata: { tier: "solo" },
     items: [
-      { quantity: 1, metadata: {}, price: { id: "price_b", recurring: { interval: "month" }, product: { id: "prod_b", metadata: { role: "base" } } } },
-      { quantity: 4, metadata: { role: "extra" }, price: { id: "price_e", recurring: { interval: "month" }, product: { id: "prod_e", metadata: {} } } },
+      { quantity: 1, metadata: {}, price: { id: "price_b", unit_amount: 1000, recurring: { interval: "month" }, product: { id: "prod_b", metadata: { role: "base" } } } },
+      { quantity: 4, metadata: { role: "extra" }, price: { id: "price_e", unit_amount: 400, recurring: { interval: "month" }, product: { id: "prod_e", metadata: {} } } },
     ],
   };
   const { api, sent } = recorder({ schedule: schedule([currentPhase, next]) });
-  assert.deepEqual(await api.planSchedule("sub_sched_1"), { tier: "solo", interval: "month", extraSeats: 4, from: new Date(periodEnd * 1000) });
+  assert.deepEqual(await api.planSchedule("sub_sched_1"), {
+    tier: "solo", interval: "month", extraSeats: 4, from: new Date(periodEnd * 1000),
+    prices: { base: { productId: "prod_b", unitAmount: 1000 }, extra: { productId: "prod_e", unitAmount: 400 } },
+  });
   assert.deepEqual(sent, [["subscriptionSchedules.retrieve", "sub_sched_1", { expand: ["phases.items.price.product"] }, UNDER_LOCK]]);
 
   assert.equal(await recorder({ schedule: schedule([currentPhase]) }).api.planSchedule("sub_sched_1"), null);
   assert.equal(await recorder({ schedule: schedule([currentPhase, next], { status: "released" }) }).api.planSchedule("sub_sched_1"), null);
   const bare = await recorder({ schedule: schedule([currentPhase, { ...next, metadata: null, items: [] }]) }).api.planSchedule("sub_sched_1");
-  assert.deepEqual(bare, { tier: null, interval: null, extraSeats: 0, from: new Date(periodEnd * 1000) });
+  assert.deepEqual(bare, { tier: null, interval: null, extraSeats: 0, from: new Date(periodEnd * 1000), prices: { base: null, extra: null } });
 });
 
 test("a pending change is released, a portal session opened and a product made", async () => {
@@ -362,7 +367,8 @@ test("a pending change is released, a portal session opened and a product made",
   assert.equal(await api.portal("cus_1", "https://pe-cc.example/org/billing"), "https://billing.stripe.com/p/session_1");
   assert.equal(await api.createProduct("PE-CC Team", { app: "pecc", tier: "team", role: "base" }), "prod_new");
   assert.deepEqual(sent, [
-    ["subscriptionSchedules.release", "sub_sched_1"],
+    // Asked while a change holds its lock, so it gives up in time.
+    ["subscriptionSchedules.release", "sub_sched_1", {}, UNDER_LOCK],
     ["billingPortal.sessions.create", { customer: "cus_1", return_url: "https://pe-cc.example/org/billing" }],
     ["products.create", { name: "PE-CC Team", metadata: { app: "pecc", tier: "team", role: "base" } }],
   ]);
