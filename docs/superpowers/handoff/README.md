@@ -6,10 +6,10 @@ Where the payments work stands, for the next session. Read this first, then `CLA
 
 - Stripe licences for InziteAudio, key links, lost key, notices, release notes, version checks (all earlier work).
 - Buy page `#buy` anchor and the corrected renewal text (`0af838b`).
+- `55e2529`: a licence pass carries `renews` while renewal is active (deployed 1 Jan 2027, Railway SUCCESS).
 
 ## On `claude/sweet-curie-r00a06`, pushed, NOT deployed
 
-- `55e2529`: a licence pass carries `renews` while renewal is active (the app shows "Renews on"). Safe to deploy alone.
 - SaaS plans, site half: plan `docs/superpowers/plans/2027-01-01-saas-plans-site.md`, spec `docs/superpowers/specs/2027-01-01-saas-plans-design.md`.
   - Tasks 1–5 done and reviewed clean (commits `1b858cb` … `fe5e787`, 300 tests pass).
   - **Next: Task 6 (outbox sender)**, then 7 (admin), 8 (plan-app terms/privacy, shared and generic), 9 (general Inzite terms/privacy + app-specific parts).
