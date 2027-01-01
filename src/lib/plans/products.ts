@@ -28,7 +28,9 @@ export async function ensurePlanProducts(app: string, plan: Plan, api: StripeApi
   if (!takesExtraUsers(plan)) return { baseProductId, extraProductId: null };
 
   // The settings row may not exist yet; making it keeps the defaults.
-  let extraProductId = (await prisma.planApp.upsert({ where: { app }, create: { app }, update: {}, select: { extraProductId: true } })).extraProductId;
+  // Not an upsert: two at once could both try to create it, and one would fail.
+  await prisma.planApp.createMany({ data: { app }, skipDuplicates: true });
+  let extraProductId = (await prisma.planApp.findUniqueOrThrow({ where: { app }, select: { extraProductId: true } })).extraProductId;
   if (!extraProductId) {
     const made = await api.createProduct(`${appName} extra user`, { app, role: "extra" });
     await prisma.planApp.updateMany({ where: { app, extraProductId: null }, data: { extraProductId: made } });

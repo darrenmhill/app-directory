@@ -1,0 +1,33 @@
+// Who may call the plan API: a plan app's own server, with the app's secret. No cookies are read.
+import { createHash, timingSafeEqual } from "node:crypto";
+import { findApp, type AppInfo } from "../apps";
+import { readJson } from "../read-json";
+import type { SlidingLimit } from "../sliding-limit";
+
+const MAX_BODY_BYTES = 8_192;
+
+/** The app's own variable: `<name>_<SLUG>`. */
+export const planEnv = (name: "PLAN_SECRET" | "PLAN_APP_ORIGIN", slug: string) => process.env[`${name}_${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`];
+
+export const refuse = (status: number, error: string) => Response.json({ error }, { status });
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+/** The app and what it sent, or the answer that refuses the request. */
+export async function planRequest(request: Request, slug: string, limit: SlidingLimit): Promise<{ app: AppInfo; body: unknown } | Response> {
+  const app = findApp(slug);
+  if (app?.kind !== "plan") return refuse(404, "not_found");
+
+  const secret = planEnv("PLAN_SECRET", app.slug);
+  if (!secret) return refuse(503, "not_on_sale");
+
+  const given = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
+  // Digests are always the same length, so the comparison tells nothing about the secret.
+  if (!given || !timingSafeEqual(digest(given), digest(secret))) return refuse(401, "unauthorized");
+
+  // Counted only with the right secret, so that nobody else can use up the app's requests.
+  if (!limit.allow(app.slug)) return refuse(429, "busy");
+
+  const read = await readJson(request, MAX_BODY_BYTES);
+  return read.ok ? { app, body: read.body } : refuse(read.status, "bad_request");
+}

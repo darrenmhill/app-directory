@@ -13,7 +13,7 @@ const MAX_BODY_BYTES = 2048;
 /** What Checkout is asked for. The app needs a price, and a licence length that Stripe can bill. */
 export function checkoutParams(app: AppInfo, consentAt: Date): Stripe.Checkout.SessionCreateParams {
   // Kept on the subscription too, which is what later events read.
-  const metadata = { app: app.slug, consentAt: consentAt.toISOString() };
+  const metadata = { app: app.slug, kind: "licence", consentAt: consentAt.toISOString() };
   return {
     mode: "subscription",
     line_items: [

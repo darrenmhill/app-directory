@@ -121,7 +121,8 @@ export function planSubscriptionFacts(s: Stripe.Subscription): PlanSubscriptionF
   };
 }
 
-const priceData = ({ productId, unitAmount, interval }: PlanItems["base"]) => ({
+/** A plan's price, before VAT, under its product. */
+export const priceData = ({ productId, unitAmount, interval }: PlanItems["base"]) => ({
   currency: "gbp",
   product: productId,
   unit_amount: unitAmount,

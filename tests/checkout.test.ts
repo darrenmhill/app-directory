@@ -40,7 +40,7 @@ const problem = (name: string) => [303, `${appUrl(app)}/buy?problem=${name}`];
 
 test("Checkout is asked for a subscription at the price before VAT, with tax added", () => {
   const at = new Date("2027-01-01T10:00:00Z"), params = checkoutParams({ ...app, pricePence: 999 }, at);
-  const metadata = { app: "inziteaudio", consentAt: at.toISOString() };
+  const metadata = { app: "inziteaudio", kind: "licence", consentAt: at.toISOString() };
   assert.equal(params.mode, "subscription");
   assert.deepEqual(params.line_items, [
     { quantity: 1, price_data: { currency: "gbp", unit_amount: 999, tax_behavior: "exclusive", recurring: { interval: "year", interval_count: 1 }, product_data: { name: "InziteAudio licence" } } },
