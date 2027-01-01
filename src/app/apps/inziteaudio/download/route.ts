@@ -8,6 +8,6 @@ export const dynamic = "force-dynamic";
 /** One address for good: always the newest version, for those who accepted the terms. */
 export async function GET(request: Request) {
   const app = apps.inziteaudio;
-  if (hasAccepted(request.url)) return releaseFile(app.slug);
+  if (hasAccepted(request.url)) return releaseFile(app.slug, undefined, request);
   return new Response(null, { status: 303, headers: { Location: `${await basePath(app)}/terms`, "Cache-Control": "no-store" } });
 }

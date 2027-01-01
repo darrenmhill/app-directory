@@ -8,5 +8,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!/^\d{1,9}$/.test(build)) return new Response("There is no such download.", { status: 404 });
   const app = findApp(slug);
   if (app && Number(build) > app.lastOpenBuild && !(await mayUpdate(slug, request.headers.get("authorization")))) return new Response("Updates come with a running trial or licence.", { status: 403 });
-  return releaseFile(slug, Number(build));
+  return releaseFile(slug, Number(build), request);
 }
