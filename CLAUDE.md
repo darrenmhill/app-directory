@@ -60,6 +60,8 @@ npx prisma db push   # Push schema changes to database
 | `/admin` | Project management table |
 | `/admin/messages` | Messages from the contact form |
 | `/admin/projects/[id]` | Edit project details + add a screenshot |
+| `/admin/apps/<slug>/plans` | A plan app's plans, prices, trial and self-service limit |
+| `/admin/subscriptions` | Plan subscriptions: cancel, send the state again, open in Stripe |
 | `/api/admin/sync` | Trigger GitHub repo sync |
 
 ### App marketing sites

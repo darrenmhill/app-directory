@@ -6,6 +6,9 @@ import { prisma } from "@/lib/prisma";
 /** Whether the plan takes extra users at either interval. */
 const takesExtraUsers = (plan: Plan) => plan.extraUserMonthlyPence !== null || plan.extraUserYearlyPence !== null;
 
+/** What the plan's Stripe product is called: on Checkout, invoices and the portal. */
+export const planProductName = (app: string, planName: string) => `${findApp(app)?.name ?? app} ${planName}`;
+
 /**
  * The Stripe products a plan is billed under, made on first use: one per plan, and one for
  * extra users per app (only when the plan takes extra users). Stripe can't make a product
@@ -20,7 +23,7 @@ export async function ensurePlanProducts(app: string, plan: Plan, api: StripeApi
 
   let baseProductId = (await prisma.plan.findUniqueOrThrow({ where: { id: plan.id }, select: { stripeProductId: true } })).stripeProductId;
   if (!baseProductId) {
-    const made = await api.createProduct(`${appName} ${plan.name}`, { app, tier: plan.tier, role: "base" });
+    const made = await api.createProduct(planProductName(app, plan.name), { app, tier: plan.tier, role: "base" });
     await prisma.plan.updateMany({ where: { id: plan.id, stripeProductId: null }, data: { stripeProductId: made } });
     baseProductId = (await prisma.plan.findUniqueOrThrow({ where: { id: plan.id }, select: { stripeProductId: true } })).stripeProductId!;
   }

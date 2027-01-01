@@ -28,6 +28,7 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     releasePlanSchedule: async () => {},
     portal: async () => "https://billing.stripe.com/p/session/test_1",
     createProduct: async () => `prod_${++products}`,
+    renameProduct: async () => {},
     ...overrides,
   };
   const calls: string[] = [];

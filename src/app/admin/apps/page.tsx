@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { appUrl, length, priceText, type AppInfo } from "@/lib/apps";
+import { appUrl, length, planApps, priceText, type AppInfo } from "@/lib/apps";
 import { adminFetch } from "@/lib/admin-fetch";
 
 const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
@@ -63,6 +64,12 @@ export default function AppsPage() {
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {!apps && !error && <p className="text-gray-500">Loading…</p>}
       {apps?.map((app) => <AppCard key={app.slug} app={app} />)}
+      {planApps().map((app) => (
+        <div key={app.slug} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl bg-white p-5 shadow-sm">
+          <h2 className="mr-auto text-lg font-bold text-gray-900">{app.name}</h2>
+          <Link href={`/admin/apps/${app.slug}/plans`} className="text-sm text-accent-dark underline underline-offset-2">Plans and prices</Link>
+        </div>
+      ))}
     </div>
   );
 }

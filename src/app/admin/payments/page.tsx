@@ -106,13 +106,13 @@ export default function PaymentsPage() {
           <table className="w-full text-left text-sm text-gray-700">
             <thead className="border-b border-gray-100 text-xs text-gray-500">
               <tr>
-                {["Date", "App", "Email", "Amount", "VAT", "Country", "Kind", "Status", "Licence", "Key email", "Actions"].map((title) => <th key={title} scope="col" className="px-3 py-3 font-medium">{title}</th>)}
+                {["Date", "App", "Email", "Amount", "VAT", "Country", "Kind", "Status", "Licence or plan", "Key email", "Actions"].map((title) => <th key={title} scope="col" className="px-3 py-3 font-medium">{title}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {list.rows.map((p) => {
                 const [word, colour] = statuses[p.status] ?? [p.status, "bg-gray-200 text-gray-700"];
-                const { licence } = p;
+                const { licence, planSubscription: plan } = p;
                 return (
                   <tr key={p.id} className="align-top">
                     <td className="whitespace-nowrap px-3 py-3">{day(p.createdAt)}</td>
@@ -129,12 +129,15 @@ export default function PaymentsPage() {
                     <td className="px-3 py-3">{p.country || "—"}</td>
                     <td className="px-3 py-3">{p.kind === "new" ? "New" : p.kind === "change" ? "Change" : "Renewal"}</td>
                     <td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${colour}`}>{word}</span></td>
-                    <td className="px-3 py-3 tabular-nums">{p.licence ? <Link href="/admin/licences" className="underline">…{p.licence.keyEnd}</Link> : "—"}</td>
+                    <td className="px-3 py-3 tabular-nums">
+                      {licence ? <Link href="/admin/licences" className="underline">…{licence.keyEnd}</Link> : plan ? <Link href="/admin/subscriptions" className="underline">{plan.tier}, {plan.interval === "year" ? "yearly" : "monthly"}</Link> : "—"}
+                      {plan && <span className="block text-xs text-gray-500">{plan.account}</span>}
+                    </td>
                     <td className="px-3 py-3">{keyEmail(p.licence)}</td>
                     <td className="px-3 py-3">
                       <div className="flex gap-2 whitespace-nowrap">
                         {p.status !== "refunded" && p.stripeUrl && (
-                          <button disabled={busy} className={`${small} text-red-700`} onClick={() => act(p, "refund", `Refund ${money(p.amountPence - p.refundedPence)} to ${p.email}? The licence stops working.`)}>Refund</button>
+                          <button disabled={busy} className={`${small} text-red-700`} onClick={() => act(p, "refund", `Refund ${money(p.amountPence - p.refundedPence)} to ${p.email}? ${plan ? "The plan goes on until you cancel it under Subscriptions." : "The licence stops working."}`)}>Refund</button>
                         )}
                         {licence && <button disabled={busy} className={small} onClick={() => act(p, "send-key", `Make a new key for ${licence.email}? The old key stops working.`)}>Send key again</button>}
                         {p.stripeUrl && <a href={p.stripeUrl} target="_blank" rel="noopener noreferrer" className={small}>Open in Stripe</a>}

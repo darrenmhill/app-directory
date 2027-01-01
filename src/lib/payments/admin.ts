@@ -52,7 +52,10 @@ export async function listPayments({ app, status, page }: { app?: string; status
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * PER_PAGE,
       take: PER_PAGE,
-      include: { licence: { select: { id: true, email: true, keyEnd: true, keyEmailedAt: true, keyEmailError: true } } },
+      include: {
+        licence: { select: { id: true, email: true, keyEnd: true, keyEmailedAt: true, keyEmailError: true } },
+        planSubscription: { select: { account: true, tier: true, interval: true } },
+      },
     }),
     prisma.payment.count({ where }),
     totalsFor(now),

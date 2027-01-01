@@ -84,6 +84,14 @@ export function findApp(slug: unknown): AppInfo | undefined {
 /** The apps that are sold as licences. Anything to do with pages, downloads or keys is only for these. */
 export const licenceApps = () => Object.values(apps).filter((a) => a.kind === "licence");
 
+/** The web apps sold as plans (src/lib/plans). */
+export const planApps = () => Object.values(apps).filter((a) => a.kind === "plan");
+
+export function findPlanApp(slug: unknown): AppInfo | undefined {
+  const app = findApp(slug);
+  return app?.kind === "plan" ? app : undefined;
+}
+
 export function findLicenceApp(slug: unknown): AppInfo | undefined {
   const app = findApp(slug);
   return app?.kind === "licence" ? app : undefined;

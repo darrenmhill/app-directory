@@ -85,6 +85,8 @@ export interface StripeApi {
   portal(customerId: string, returnUrl: string): Promise<string>;
   /** Answers the new product's ID. With `UNDER_LOCK`: a plan change makes products under its lock. */
   createProduct(name: string, metadata: Record<string, string>): Promise<string>;
+  /** For a plan renamed in the admin panel: what invoices and the portal call it from then on. */
+  renameProduct(id: string, name: string): Promise<void>;
 }
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
@@ -370,6 +372,10 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
 
     async createProduct(name, metadata) {
       return (await stripe.products.create({ name, metadata }, UNDER_LOCK)).id;
+    },
+
+    async renameProduct(id, name) {
+      await stripe.products.update(id, { name }, UNDER_LOCK);
     },
   };
 }
