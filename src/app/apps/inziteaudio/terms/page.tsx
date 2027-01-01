@@ -5,6 +5,7 @@ import { basePath } from "@/lib/apps/base";
 import { downloadLink } from "@/lib/apps/legal";
 import { withTerms } from "@/lib/apps/terms";
 import { newestRelease } from "@/lib/releases";
+import { AcceptDownload } from "../accept-download";
 import { LegalPage } from "../legal-page";
 import { pageMetadata } from "../metadata";
 
@@ -32,7 +33,7 @@ export default async function TermsPage() {
       {(await newestRelease(app.slug)) && (
         <div className="mt-12 rounded-2xl bg-(--ia-panel) p-6 ring-1 ring-(--ia-line)">
           <p className="leading-relaxed">Do you accept these terms and <Link href={generalPage(app, "/terms")} className="text-(--ia-accent) underline underline-offset-4">Inzite’s general terms</Link>, and have you read the <Link href={`${home}/privacy`} className="text-(--ia-accent) underline underline-offset-4">privacy policy</Link>?</p>
-          <a href={downloadLink(home)} className="mt-5 inline-block rounded-full bg-accent px-6 py-3 font-semibold text-[#06181e] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">Accept and download</a>
+          <AcceptDownload slug={app.slug} download={downloadLink(home)} className="inline-block rounded-full bg-accent px-6 py-3 font-semibold text-[#06181e] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent" />
           {!app.isRegistered && <p className="mt-4 text-sm text-(--ia-soft)">macOS stops this early version the first time. <Link href={`${home}/support`} className="text-(--ia-accent) underline underline-offset-4">See how to open it</Link>.</p>}
         </div>
       )}

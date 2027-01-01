@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { AcceptDownload } from "./accept-download";
 
 const Icon = ({ className }: { className: string }) => (
   // eslint-disable-next-line @next/next/no-img-element
@@ -97,11 +98,10 @@ export function DownloadLink({ base, general, download, showsSteps, className, c
                 <li>Only use it with music you are allowed to use.</li>
                 <li>Your music stays on your Mac.</li>
               </ul>
-              <div className="mt-7 flex flex-wrap gap-3">
-                {/* The page stays, so the steps can take the question's place. */}
-                <a href={download} onClick={() => setTimeout(() => setHasAccepted(true))} className={filled}>Accept and download</a>
+              {/* The page stays, so the steps can take the question's place. */}
+              <AcceptDownload slug="inziteaudio" download={download} onStart={() => setTimeout(() => setHasAccepted(true))} className={filled}>
                 <button type="button" onClick={close} className={`${button} border border-(--ia-line-strong)`}>Cancel</button>
-              </div>
+              </AcceptDownload>
             </>
           )}
         </div>

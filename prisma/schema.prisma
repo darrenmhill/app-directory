@@ -394,6 +394,21 @@ model DownloadDay {
   @@unique([app, version, day, kind])
 }
 
+// Who downloaded an app, if they chose to say. Deleted after KEEP_DAYS, as the privacy policy says.
+model Downloader {
+  id        String    @id @default(cuid())
+  app       String
+  name      String    @default("")
+  // Null if only a name was given
+  email     String?
+  // When they ticked that they want news by email
+  newsSince DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([app, email])
+  @@index([createdAt])
+}
+
 // How the one admin signs in, as one row with the ID "admin". No row is the same as all off.
 model AdminSignIn {
   id            String    @id
