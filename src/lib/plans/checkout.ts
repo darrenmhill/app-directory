@@ -6,7 +6,7 @@ import type { AppInfo } from "../apps";
 import { priceData, type PlanInterval, type PlanItems, type StripeApi } from "../payments/stripe";
 import type { SlidingLimit } from "../sliding-limit";
 import { planEnv, planRequest, refuse } from "./api-auth";
-import { findPlan, isSelfService, liveSubscription, planSettings, priceFor } from "./plans";
+import { findPlan, hasSubscribed, isSelfService, liveSubscription, planSettings, priceFor } from "./plans";
 import { ensurePlanProducts } from "./products";
 
 const question = z.object({
@@ -78,19 +78,21 @@ export async function startPlanCheckout(request: Request, slug: string, api: Str
   const { tier, ...input } = parsed.data;
   if (!isOwnAddress(app, input.returnUrl)) return refuse(400, "bad_return_url");
 
-  const plan = await findPlan(app.slug, tier);
-  const price = plan?.isOnSale ? priceFor(plan, input.interval) : null;
-  if (!plan || !price) return refuse(404, "no_such_plan");
-
-  const settings = await planSettings(app.slug);
-  // A self-service plan's most users is within the app's limit, so it is the only limit on seats.
-  const tooMany = input.extraSeats > 0 && (price.extraPence === null || plan.includedUsers + input.extraSeats > plan.maxUsers!);
-  if (!isSelfService(plan, settings) || tooMany) return refuse(403, "contact_us");
-  if (await liveSubscription(app.slug, input.account)) return refuse(409, "already_subscribed");
-
+  // From here on the database and Stripe are needed: either failing gets the same answer.
   try {
+    const plan = await findPlan(app.slug, tier);
+    const price = plan?.isOnSale ? priceFor(plan, input.interval) : null;
+    if (!plan || !price) return refuse(404, "no_such_plan");
+
+    const settings = await planSettings(app.slug);
+    // A self-service plan's most users is within the app's limit, so it is the only limit on seats.
+    const tooMany = input.extraSeats > 0 && (price.extraPence === null || plan.includedUsers + input.extraSeats > plan.maxUsers!);
+    if (!isSelfService(plan, settings) || tooMany) return refuse(403, "contact_us");
+    if (await liveSubscription(app.slug, input.account)) return refuse(409, "already_subscribed");
+
+    const trialDays = (await hasSubscribed(app.slug, input.account)) ? 0 : settings.trialDays;
     const products = await ensurePlanProducts(app.slug, plan, api);
-    return Response.json({ url: await api.checkout(planCheckoutParams(app, plan, settings, input, products, new Date())) });
+    return Response.json({ url: await api.checkout(planCheckoutParams(app, plan, { trialDays }, input, products, new Date())) });
   } catch (err) {
     console.error(`[Checkout] No plan session for ${app.slug}:`, err instanceof Error ? err.message : err);
     return refuse(502, "unavailable");

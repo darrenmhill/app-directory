@@ -210,3 +210,33 @@ test("there is no extra item with no extra users, and a trial only when one is s
   assert.equal((await ask({}, api))[0], 200);
   assert.equal(asked[0].subscription_data!.trial_period_days, 30);
 });
+
+test("the trial is given only once to an organisation", async () => {
+  await prisma.planApp.create({ data: { app: "pecc", trialDays: 7 } });
+  const { api, asked } = stripe();
+  assert.equal((await ask({}, api))[0], 200);
+  assert.equal(asked[0].subscription_data!.trial_period_days, 7);
+
+  const ended = { app: "pecc", account: "org_1", email: "a@example.com", stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1", tier: "team", interval: "month", status: "ended", currentPeriodEnd: new Date("2026-01-01") };
+  await prisma.planSubscription.create({ data: ended });
+  assert.equal((await ask({}, api))[0], 200);
+  assert.equal(asked[1].subscription_data!.trial_period_days, undefined);
+  // Another organisation still has its own.
+  assert.equal((await ask({ account: "org_2" }, api))[0], 200);
+  assert.equal(asked[2].subscription_data!.trial_period_days, 7);
+});
+
+test("a failure of the database is told as any other", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const down = async () => Promise.reject(new Error("database is down"));
+  for (const [model, method] of [["plan", "findUnique"], ["planApp", "findUnique"], ["planSubscription", "findFirst"]] as const) {
+    const delegate = prisma[model] as unknown as Record<string, unknown>, real = delegate[method];
+    delegate[method] = down;
+    try {
+      assert.deepEqual(await ask({}), refused(502, "unavailable"), `${model}.${method}`);
+    } finally {
+      delegate[method] = real;
+    }
+  }
+  assert.equal(logged.mock.callCount(), 3);
+});
