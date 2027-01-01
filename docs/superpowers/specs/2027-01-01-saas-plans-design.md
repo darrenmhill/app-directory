@@ -9,7 +9,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 ## Goals
 
 - One place for all billing: this site runs Checkout, the webhook, and `/admin/payments` for every app, licences and plans alike.
-- PE-CC keeps owning what a tier grants (features, quotas, enforcement). Billing only sets which tier an organisation is on, and until when.
+- PE-CC keeps owning what a tier grants (features, quotas, enforcement). Billing sets which tier an organisation is on, its user limit, and until when.
 - Stripe does the pro rata arithmetic; neither service computes money.
 
 ## Non-goals
