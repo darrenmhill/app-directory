@@ -53,6 +53,21 @@ test("a licence lasts a year, on so many computers, and works offline for a whil
   assert.deepEqual(await check({ app, device: device(2), nonce, key: key! }, days(365)), { problem: "expired", endedAt: pass.until });
 });
 
+test("a pass says when the licence renews, only while renewal is on", async () => {
+  const { id, key } = await issue({ app: "inziteaudio", email: "a@example.com" }, start);
+  const ask = () => check({ app, device: device(1), nonce, key: key! }, days(1));
+  assert.equal("renews" in open(await ask()), false);
+  const renewsAt = new Date(days(363).getTime() + 1234);
+  await prisma.licence.update({ where: { id }, data: { renewal: "active", renewsAt } });
+  assert.equal(open(await ask()).renews, Math.floor(renewsAt.getTime() / 1000));
+  for (const renewal of ["cancelling", "past_due", "ended"]) {
+    await prisma.licence.update({ where: { id }, data: { renewal } });
+    assert.equal("renews" in open(await ask()), false, renewal);
+  }
+  await prisma.licence.update({ where: { id }, data: { renewal: "active", renewsAt: null } });
+  assert.equal("renews" in open(await ask()), false);
+});
+
 test("two computers can't both take the last place", async () => {
   const { key } = await issue({ app: "inziteaudio", email: "a@example.com", maxDevices: 1 }, start);
   const answers = await Promise.all([1, 2, 3, 4].map((n) => check({ app, device: device(n), nonce, key: key! }, start)));

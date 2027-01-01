@@ -59,7 +59,9 @@ async function checkKey({ app, device, nonce, version = "" }: Question, key: str
     }
     const until = seconds(licence.expiresAt);
     const refresh = Math.min(until, seconds(new Date(now.getTime() + OFFLINE_DAYS * DAY)));
-    return { kind: "licence", pass: seal({ v: 1, app: app.slug, device, kind: "licence", until, refresh, issued: seconds(now), nonce, key: licence.keyEnd }) };
+    // Only while renewal is on, so the app need not warn that the licence ends.
+    const renews = licence.renewal === "active" && licence.renewsAt ? { renews: seconds(licence.renewsAt) } : {};
+    return { kind: "licence", pass: seal({ v: 1, app: app.slug, device, kind: "licence", until, refresh, issued: seconds(now), nonce, key: licence.keyEnd, ...renews }) };
   });
 }
 

@@ -119,6 +119,7 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
   - `checkout.session.completed`, `invoice.paid`: make the licence once and email a key link; `invoice.paid` also records the `Payment` and moves the expiry on. A Stripe licence expires `RENEWAL_MARGIN_DAYS` (2) after the paid period's end, because Stripe charges a renewal about an hour after its period starts; `renewsAt` is the exact end
   - `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`: renewal state (`active`, `cancelling`, `past_due`, `ended`). No grace period beyond that margin
   - `charge.refunded`: records it. A full refund also revokes the licence and cancels the subscription. One that arrives before its invoice is applied when `invoice.paid` records the payment, which reads the charge's refunded amount
+- While renewal is `active`, the app's pass carries `renews` (`renewsAt` in seconds), so the app shows "Renews on" rather than warning that the licence ends
 - Events for other products on the Stripe account (no known `metadata.app`) are ignored
 - Admin: `/admin/payments` has totals, a full refund, Send key again (makes a **new** key) and links to Stripe. `/admin/licences` has Turn off renewal and Cancel now (stops the licence, no refund). Revoke alone does **not** stop Stripe billing
 - Whether the key email went is on the licence (`keyEmailedAt`, `keyEmailError`)
