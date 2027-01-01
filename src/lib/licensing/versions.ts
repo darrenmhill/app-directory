@@ -20,12 +20,20 @@ export interface User {
   device: string;
   /** Of the licence on this computer; null in a trial. */
   licence: { email: string; name: string; keyEnd: string; isActive: boolean } | null;
+  trialStartedAt: Date | null;
   trialEndsAt: Date | null;
   version: string;
   firstSeen: Date;
   lastSeen: Date;
   /** Newest first. */
   history: { version: string; at: Date }[];
+}
+
+/** How many computers are in a trial now. One with a licence that runs isn't, even if its trial had days left. */
+export async function runningTrials(app: string, now: Date): Promise<number> {
+  const devices = (await prisma.trial.findMany({ where: { app, endsAt: { gt: now } }, select: { device: true } })).map((t) => t.device);
+  const licensed = await prisma.activation.findMany({ where: { device: { in: devices }, licence: { app, isRevoked: false, expiresAt: { gt: now } } }, distinct: ["device"], select: { device: true } });
+  return devices.length - licensed.length;
 }
 
 /** Every computer that has used an app, the last seen first. */
@@ -37,13 +45,13 @@ export async function users(app?: string, now = new Date()): Promise<User[]> {
   ]);
   const found = new Map<string, User>();
   for (const t of trials) {
-    found.set(`${t.app} ${t.device}`, { app: t.app, device: t.device, licence: null, trialEndsAt: t.endsAt, version: t.appVersion, firstSeen: t.startedAt, lastSeen: t.lastSeen, history: [] });
+    found.set(`${t.app} ${t.device}`, { app: t.app, device: t.device, licence: null, trialStartedAt: t.startedAt, trialEndsAt: t.endsAt, version: t.appVersion, firstSeen: t.startedAt, lastSeen: t.lastSeen, history: [] });
   }
   // Oldest first, so that of several licences on one computer the last used one stays.
   for (const a of activations.reverse()) {
     const { app, email, name, keyEnd, isRevoked, expiresAt } = a.licence, old = found.get(`${app} ${a.device}`), isLater = !old || a.lastSeen >= old.lastSeen;
     found.set(`${app} ${a.device}`, {
-      app, device: a.device, licence: { email, name, keyEnd, isActive: !isRevoked && expiresAt > now }, trialEndsAt: old?.trialEndsAt ?? null,
+      app, device: a.device, licence: { email, name, keyEnd, isActive: !isRevoked && expiresAt > now }, trialStartedAt: old?.trialStartedAt ?? null, trialEndsAt: old?.trialEndsAt ?? null,
       version: isLater ? a.appVersion : old.version, firstSeen: old && old.firstSeen < a.firstSeen ? old.firstSeen : a.firstSeen, lastSeen: isLater ? a.lastSeen : old.lastSeen, history: [],
     });
   }

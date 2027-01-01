@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apps, licenceApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
@@ -99,8 +100,8 @@ export default function LicencesPage() {
       {overview.map((o) => (
         <dl key={o.slug} className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-3 lg:grid-cols-6">
           <div className="col-span-2 self-center text-lg font-bold text-gray-900 sm:col-span-3 lg:col-span-1">{o.name}</div>
-          {([["Active licences", o.licences], ["End within 30 days", o.ending], ["Trials running", o.trials], ["Trials, last 30 days", o.newTrials], ["Open messages", o.open]] as const).map(([title, n]) => (
-            <div key={title}><dt className="text-xs text-gray-500">{title}</dt><dd className="text-2xl font-semibold tabular-nums text-gray-900">{n}</dd></div>
+          {([["Active licences", o.licences], ["End within 30 days", o.ending], ["Trials running", o.trials, `/admin/users?app=${o.slug}&show=running`], ["Trials, last 30 days", o.newTrials, `/admin/users?app=${o.slug}&show=trials`], ["Open messages", o.open]] as [string, number, string?][]).map(([title, n, href]) => (
+            <div key={title}><dt className="text-xs text-gray-500">{title}</dt><dd className="text-2xl font-semibold tabular-nums text-gray-900">{href ? <Link href={href} title="See them, with their dates" className="text-accent-dark underline decoration-1 underline-offset-4 hover:opacity-80">{n}</Link> : n}</dd></div>
           ))}
         </dl>
       ))}

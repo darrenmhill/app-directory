@@ -10,7 +10,7 @@ import { apps } from "../src/lib/apps";
 import { check, issue } from "../src/lib/licensing";
 import { seal, signingKey, unseal } from "../src/lib/licensing/pass";
 import { mayUpdate } from "../src/lib/licensing/updates";
-import { users } from "../src/lib/licensing/versions";
+import { runningTrials, users } from "../src/lib/licensing/versions";
 import { prisma } from "../src/lib/prisma";
 
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
@@ -43,8 +43,22 @@ test("each update of a computer is listed once, from its trial into its licence"
   const [one, two] = await users(app.slug, days(5));
   assert.deepEqual(one.history, [{ version: "1.0.4", at: days(4) }, { version: "1.0.3", at: days(2) }, { version: "1.0.1", at: start }]);
   assert.deepEqual([one.version, one.firstSeen, one.lastSeen, one.licence?.email, one.licence?.isActive, !!one.trialEndsAt], ["1.0.4", start, days(4), "a@example.com", true, true]);
+  assert.deepEqual([one.trialStartedAt, two.trialStartedAt, two.trialEndsAt], [start, days(1), days(1 + app.trialDays)]);
   assert.deepEqual([two.device, two.licence, two.history.length], [device(2), null, 1]);
   assert.deepEqual(await users("another"), []);
+});
+
+test("a trial runs until it ends or a licence is used", async () => {
+  const { id, key } = await issue({ app: app.slug, email: "a@example.com" }, start);
+  await pass(1);
+  await pass(2);
+  await pass(2, key!);
+  assert.equal(await runningTrials(app.slug, start), 1);
+  // A licence that was taken back leaves what is left of the trial.
+  await prisma.licence.update({ where: { id }, data: { isRevoked: true } });
+  assert.equal(await runningTrials(app.slug, start), 2);
+  assert.equal(await runningTrials("another", start), 0);
+  assert.equal(await runningTrials(app.slug, days(app.trialDays)), 0);
 });
 
 test("the version a computer had before the list was kept comes first", async () => {
