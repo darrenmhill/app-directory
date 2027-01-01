@@ -116,6 +116,7 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 - On sale means: a price, a licence length Stripe can bill (1 to 365 days; 365 is billed as a year), `KEY_LINK_SECRET` and both Stripe secrets. Otherwise the buy page says not on sale yet. `/admin/apps` refuses a priced app with any other length
 - `pricePence` is **before VAT**. The buy and landing pages show the total for the visitor's country (`?country=`, then the `country` cookie, then the browser's language, then GB), from Stripe Tax, cached 24 hours (a failure: 5 minutes)
 - Flow: the buy page's form (consent box required) → `POST /api/apps/<slug>/checkout` (10 an hour per visitor) → Checkout → `<path>/buy/thanks`. The webhook does the rest
+- Checkout always turns Stripe's Managed Payments off: Inzite Ltd is the seller, with its own VAT number, terms and refunds
 - All Stripe access is in `src/lib/payments/stripe.ts`; tests use `tests/fake-stripe.ts`. A new price applies to new buyers only
 - Webhook `POST /api/stripe/webhook` (`src/lib/payments/webhook.ts`) is the only writer of payments. Events may repeat or arrive in any order. It answers 500, so Stripe retries, when the database or a Stripe call fails, not when an email does:
   - `checkout.session.completed`, `invoice.paid`: make the licence once and email a key link; `invoice.paid` also records the `Payment` and moves the expiry on. A Stripe licence expires `RENEWAL_MARGIN_DAYS` (2) after the paid period's end, because Stripe charges a renewal about an hour after its period starts; `renewsAt` is the exact end

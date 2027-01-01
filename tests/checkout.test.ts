@@ -46,6 +46,8 @@ test("Checkout is asked for a subscription at the price before VAT, with tax add
     { quantity: 1, price_data: { currency: "gbp", unit_amount: 999, tax_behavior: "exclusive", recurring: { interval: "year", interval_count: 1 }, product_data: { name: "InziteAudio licence" } } },
   ]);
   assert.equal(params.automatic_tax?.enabled, true);
+  // Inzite is the seller, whatever the Stripe account does by default.
+  assert.equal(params.managed_payments?.enabled, false);
   assert.equal(params.billing_address_collection, "required");
   assert.deepEqual(params.metadata, metadata);
   assert.deepEqual(params.subscription_data?.metadata, metadata);

@@ -29,6 +29,8 @@ export function checkoutParams(app: AppInfo, consentAt: Date): Stripe.Checkout.S
       },
     ],
     automatic_tax: { enabled: true },
+    // Inzite Ltd is the seller, with its own VAT number. Managed Payments would make it Stripe, and an account can have that on by default.
+    managed_payments: { enabled: false },
     billing_address_collection: "required",
     metadata,
     subscription_data: { metadata },
