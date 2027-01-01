@@ -36,7 +36,7 @@ const refunded = (amount_refunded: number, extra: object = {}) =>
   event("charge.refunded", { id: "ch_1", payment_intent: "pi_1", amount: 1199, amount_refunded, ...extra });
 
 const subFacts = (extra: Partial<SubscriptionFacts> = {}): SubscriptionFacts =>
-  ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", claim: null, email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
+  ({ id: "sub_1", customerId: "cus_1", app: "inziteaudio", claim: null, partner: null, email: "a@example.com", renewal: "active", periodEnd: y2028, ...extra });
 const invoiceFacts = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
   id, subscriptionId: "sub_1", paymentIntentId: "pi_1", chargeId: "ch_1", email: "invoice@example.com",
   amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd: y2028, refundedPence: 0, ...extra,
@@ -270,6 +270,22 @@ test("a second purchase with the same claim still gets its key by email", async 
   assert.equal(await prisma.licence.count(), 2);
   assert.equal(sent.length, 2);
   for (const [, mail] of sent) assert.ok(await spendLink(token(mail)));
+});
+
+test("a partner's share is kept with the first payment, and never with a renewal", async () => {
+  await prisma.partner.deleteMany();
+  const { id } = await prisma.partner.create({ data: { name: "Pod", code: "POD", discountPercent: 10, sharePercent: 20, pageToken: "t" } });
+  const api = fakeStripe({ subscription: async () => subFacts({ partner: { id, sharePence: 270 } }), invoice: twoYears });
+  await handleEvent(paid("in_1"), api, recorder().send);
+  await handleEvent(paid("in_2"), api, recorder().send);
+  const kept = await prisma.payment.findMany({ orderBy: { stripeInvoiceId: "asc" } });
+  assert.deepEqual(kept.map((p) => [p.partnerId, p.partnerSharePence, p.partnerPaidPence]), [[id, 270, null], [null, null, null]]);
+});
+
+test("a payment from a partner who isn't known is still recorded", async () => {
+  const api = fakeStripe({ subscription: async () => subFacts({ partner: { id: "gone", sharePence: 270 } }), invoice: async () => invoiceFacts("in_1") });
+  await handleEvent(paid(), api, recorder().send);
+  assert.equal((await prisma.payment.findFirstOrThrow()).partnerId, null);
 });
 
 test("a full refund ends the buyer's own link too", async () => {

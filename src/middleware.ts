@@ -30,10 +30,10 @@ function addRobotsHeader(pathname: string, response: NextResponse): NextResponse
   return response;
 }
 
-// A key page's address is a one-time secret: keep it out of caches and referrers
-function addKeyPageHeaders(pathname: string, response: NextResponse): NextResponse {
+// The address of a key page or a partner's page is a secret: keep it out of caches and referrers
+function addSecretPageHeaders(pathname: string, response: NextResponse): NextResponse {
   // Rewrites ignore case, so this must too
-  if (/\/key\/[^/]+\/?$/i.test(pathname)) {
+  if (/\/(key|partner)\/[^/]+\/?$/i.test(pathname)) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
   }
@@ -78,7 +78,7 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  return addKeyPageHeaders(pathname, addRobotsHeader(pathname, addSecurityHeaders(NextResponse.next())));
+  return addSecretPageHeaders(pathname, addRobotsHeader(pathname, addSecurityHeaders(NextResponse.next())));
 }
 
 export const config = {

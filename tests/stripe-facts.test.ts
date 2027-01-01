@@ -29,6 +29,7 @@ test("a subscription is read into the facts the site keeps", () => {
     customerId: "cus_1",
     app: "inziteaudio",
     claim: null,
+    partner: null,
     email: "a@example.com",
     renewal: "active",
     periodEnd: new Date(periodEnd * 1000),
@@ -38,6 +39,9 @@ test("a subscription is read into the facts the site keeps", () => {
   const hash = "0a".repeat(32);
   assert.equal(subscriptionFacts(subscription({ metadata: { claim: hash } })).claim, hash);
   for (const claim of ["", "x", hash.toUpperCase(), `${hash}0`]) assert.equal(subscriptionFacts(subscription({ metadata: { claim } })).claim, null, claim);
+  const withPartner = (partnerShare: string) => subscriptionFacts(subscription({ metadata: { partner: "p1", partnerShare } })).partner;
+  assert.deepEqual(withPartner("270"), { id: "p1", sharePence: 270 });
+  for (const wrong of ["", "-1", "2.5", "x"]) assert.equal(withPartner(wrong), null, wrong);
   const bare = subscriptionFacts(subscription({ customer: "cus_2" }));
   assert.deepEqual([bare.customerId, bare.email], ["cus_2", ""]);
 });

@@ -3,6 +3,7 @@ import { apps, length, priceText } from "@/lib/apps";
 import { withTerms } from "@/lib/apps/terms";
 import { basePath } from "@/lib/apps/base";
 import { isSellable } from "@/lib/payments/checkout";
+import { findPartner } from "@/lib/payments/partners";
 import { recurringFor } from "@/lib/payments/interval";
 import { stripeApi } from "@/lib/payments/stripe";
 import { CountryPrice } from "../country-price";
@@ -14,14 +15,17 @@ export const metadata = pageMetadata({ title: "Buy InziteAudio", description: "A
 const problems: Record<string, string> = {
   consent: "Please tick the box to continue.",
   busy: "Too many tries. Please wait an hour.",
+  code: "That code isn’t known or has ended. Check it, or leave it out to buy at the full price.",
   unavailable: "Payments aren’t working right now. Please try again later.",
 };
 
-export default async function BuyPage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; problem?: string | string[] }> }) {
+export default async function BuyPage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; problem?: string | string[]; code?: string | string[] }> }) {
   const app = await withTerms(apps.inziteaudio), price = priceText(app.pricePence), term = length(app.licenceDays);
   const recurring = recurringFor(app.licenceDays);
   const onSale = stripeApi() !== null && recurring !== null && isSellable(app);
-  const { country, problem } = await searchParams;
+  const { country, problem: sentBack, code } = await searchParams;
+  const partner = onSale ? await findPartner(code) : null;
+  const problem = onSale && code && !partner ? "code" : sentBack;
   const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
   return (
     <main className="mx-auto max-w-3xl px-5 py-16">
@@ -30,18 +34,30 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
         {/* On sale, the price with the buyer's VAT is below, and a second figure would only confuse. */}
         One licence{price && !onSale ? ` costs ${price} and` : ""} is for InziteAudio on {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}, for {term}. You can move it to another Mac whenever you like.
       </p>
-      {typeof problem === "string" && Object.hasOwn(problems, problem) && (
+      {typeof problem === "string" && problem !== "code" && Object.hasOwn(problems, problem) && (
         <p role="alert" className="mt-8 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems[problem]}</p>
       )}
       {/* The app's Buy buttons open this page at #buy, so that the price and the Buy button come first. */}
       <section id="buy" className="scroll-mt-6">
       {onSale ? (
         <>
-          <CountryPrice app={app} query={country} />
+          <CountryPrice app={app} query={country} discount={partner?.discountPercent} />
+          {partner ? (
+            <p role="status" className="mt-4 text-sm">Code <strong>{partner.code}</strong> is applied. <Link href="?#buy" className="text-(--ia-accent) underline underline-offset-4">Remove it</Link></p>
+          ) : (
+            <form method="get" action="#buy" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+              <label htmlFor="code">Have a code?</label>
+              <input id="code" name="code" required maxLength={40} autoCapitalize="characters" autoComplete="off" className="w-40 rounded-lg bg-(--ia-field) px-3 py-1.5 uppercase ring-1 ring-(--ia-line-strong)" />
+              <button className="cursor-pointer rounded-lg border border-current px-3 py-1.5">Apply</button>
+            </form>
+          )}
+          {/* Here and not at the top, as applying a code scrolls to #buy. */}
+          {problem === "code" && <p role="alert" className="mt-3 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems.code}</p>}
           <p className="mt-6 leading-relaxed text-(--ia-soft)">
-            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at this price until you cancel. You can cancel at any time.
+            Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at {partner?.discountPercent ? "the full price" : "this price"} until you cancel. You can cancel at any time.
           </p>
           <form method="post" action={`/api/apps/${app.slug}/checkout`} className="mt-4">
+            {partner && <input type="hidden" name="code" value={partner.code} />}
             <label className="flex items-start gap-3 leading-relaxed">
               <input type="checkbox" name="consent" value="yes" required className="mt-1.5 size-4 accent-(--ia-accent)" />
               I want InziteAudio now, and I understand I then lose the 14-day right to cancel.

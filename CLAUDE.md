@@ -128,6 +128,13 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 - Admin: `/admin/payments` has totals, a full refund, Send key again (makes a **new** key) and links to Stripe. `/admin/licences` has Turn off renewal and Cancel now (stops the licence, no refund). Revoke alone does **not** stop Stripe billing
 - Whether the key email went is on the licence (`keyEmailedAt`, `keyEmailError`)
 
+### Partner codes
+
+- Spec: `docs/superpowers/specs/2027-01-01-partner-codes-design.md`. `/admin/partners` makes codes; `src/lib/payments/partners.ts` works out what is owed; `/partner/<token>` is the partner's own page
+- Partners earn on a buyer's **first payment only**. The share is fixed at checkout, in pence before VAT, as `metadata.partnerShare`, and owed after 30 days
+- Discounts are Stripe coupons `first-payment-<percent>` (duration `once`), made by hand in Stripe for each of `DISCOUNTS` in `partner-terms.ts`. Checkout fails for a percentage without its coupon
+- Nothing here sends money: Mark as paid only notes a bank transfer
+
 ### Key links
 
 - **A licence key is never sent by email.** Emails carry a one-time link to `<app>/key/<token>`, where a button shows the key once (looking does nothing, as mail scanners open links). Notices name only its last 5 characters

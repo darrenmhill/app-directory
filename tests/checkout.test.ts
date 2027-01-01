@@ -24,6 +24,7 @@ beforeEach(async () => {
   process.env.KEY_LINK_SECRET = secret;
   await prisma.appTerms.deleteMany();
   await prisma.licence.deleteMany();
+  await prisma.partner.deleteMany();
 });
 after(async () => {
   await prisma.appTerms.deleteMany();
@@ -87,6 +88,35 @@ test("the buyer's browser keeps a secret, and Stripe gets only its hash", async 
   await makeLink(id, "deliver", key!, new Date(), prisma, first);
   assert.notEqual(await buy(`__Host-bought=${first}`), first);
   assert.notEqual(await buy("__Host-bought=short"), "short");
+});
+
+test("a partner's code takes its discount off the first payment and sends the share along", async () => {
+  await setTerms(app.slug, { ...terms, pricePence: 1499 });
+  const data = { name: "Pod", sharePercent: 20 };
+  const { id } = await prisma.partner.create({ data: { ...data, code: "PODCAST10", discountPercent: 10, pageToken: "a" } });
+  await prisma.partner.create({ data: { ...data, code: "THANKS", discountPercent: 0, pageToken: "b" } });
+  await prisma.partner.create({ data: { ...data, code: "OLD", discountPercent: 10, pageToken: "c", isActive: false } });
+  const asked: Stripe.Checkout.SessionCreateParams[] = [];
+  const api = fakeStripe({ checkout: async (params) => (asked.push(params), "https://checkout.stripe.com/c/pay/cs_test_1") });
+  const buy = (code: string, consent = "yes") => startCheckout(post(new URLSearchParams({ consent, code }).toString()), app.slug, api, limit());
+
+  assert.equal((await buy(" podcast10 ")).status, 303);
+  // The full price, so that renewals are at it. 1499 less 10% is 1349, and a fifth of that is 270.
+  assert.equal(asked[0].line_items![0].price_data!.unit_amount, 1499);
+  assert.deepEqual(asked[0].discounts, [{ coupon: "first-payment-10" }]);
+  const { partner, partnerShare } = asked[0].subscription_data!.metadata!;
+  assert.deepEqual([partner, partnerShare], [id, "270"]);
+  assert.equal(asked[0].cancel_url, `${appUrl(app)}/buy?code=PODCAST10`);
+
+  await buy("THANKS");
+  assert.deepEqual([asked[1].discounts, asked[1].subscription_data!.metadata!.partnerShare], [undefined, "300"]);
+  await buy("");
+  assert.equal(asked[2].subscription_data!.metadata!.partner, undefined);
+
+  // Never the full price without a word.
+  for (const wrong of ["OLD", "NOBODY", "x y"]) assert.deepEqual(went(await buy(wrong)), problem("code"), wrong);
+  assert.deepEqual(went(await buy("podcast10", "no")), [303, `${appUrl(app)}/buy?problem=consent&code=PODCAST10`]);
+  assert.equal(asked.length, 3);
 });
 
 test("without the box ticked nobody reaches Checkout", async () => {

@@ -78,6 +78,8 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
   if (!sub) return;
   const email = sub.email || invoice.email;
   const licenceId = await ensureLicence(sub, email, invoice.periodEnd, send);
+  // Partners earn on the first payment only.
+  const partner = invoice.kind === "new" && sub.partner && (await prisma.partner.count({ where: { id: sub.partner.id } })) ? sub.partner : null;
   // One row for each invoice: a repeat of the event is skipped.
   await prisma.payment.createMany({
     data: {
@@ -92,6 +94,8 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
       country: invoice.country,
       currency: invoice.currency,
       kind: invoice.kind,
+      partnerId: partner?.id,
+      partnerSharePence: partner?.sharePence,
     },
     skipDuplicates: true,
   });

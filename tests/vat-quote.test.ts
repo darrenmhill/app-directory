@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, mock, test } from "node:test";
 
 import { apps } from "../src/lib/apps";
-import { priceLine, quote } from "../src/lib/payments/vat-quote";
+import { firstPriceLine, priceLine, quote } from "../src/lib/payments/vat-quote";
 import { fakeStripe } from "./fake-stripe";
 
 // Answers are remembered for each app, so every test has its own.
@@ -29,6 +29,12 @@ test("the other price lines", async () => {
   assert.equal(priceLine({ kind: "other", beforePence: 999 }, 365), "£9.99 a year. Tax, if any, is shown at checkout.");
   assert.equal(priceLine({ kind: "vat", beforePence: 1000, taxPence: 55, ratePercent: 5.5 }, 365), "£10.55 a year, including 5.5% VAT");
   assert.equal(priceLine({ kind: "none", beforePence: 999 }, 30), "£9.99 for 30 days. No VAT.");
+});
+
+test("the lines for a first payment with a discount", () => {
+  assert.equal(firstPriceLine({ kind: "vat", beforePence: 1349, taxPence: 270, ratePercent: 20 }, 365), "£16.19 for the first year, including 20% VAT");
+  assert.equal(firstPriceLine({ kind: "none", beforePence: 1349 }, 365), "£13.49 for the first year. No VAT.");
+  assert.equal(firstPriceLine({ kind: "none", beforePence: 1349 }, 30), "£13.49 for the first 30 days. No VAT.");
 });
 
 test("Stripe isn't asked about another country, or before it is set up", async () => {

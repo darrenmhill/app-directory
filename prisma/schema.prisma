@@ -143,8 +143,31 @@ model Payment {
   // paid, partly_refunded or refunded
   status                String   @default("paid")
   createdAt             DateTime @default(now())
+  // Whose code the buyer used, and that partner's share before any refund. First payments only.
+  partnerId             String?
+  partner               Partner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  partnerSharePence     Int?
+  // What the partner has had of it. Null until it is first settled.
+  partnerPaidPence      Int?
 
   @@index([app, createdAt])
+  @@index([partnerId, createdAt])
+}
+
+// Someone who sends buyers, such as a podcast. Never deleted, only switched off, as payments name them.
+model Partner {
+  id              String    @id @default(cuid())
+  name            String
+  code            String    @unique
+  // Off the buyer's first payment
+  discountPercent Int
+  // Of that payment before VAT
+  sharePercent    Int
+  isActive        Boolean   @default(true)
+  // The secret in the address of the partner's own page
+  pageToken       String    @unique
+  createdAt       DateTime  @default(now())
+  payments        Payment[]
 }
 
 // A computer a licence is in use on.

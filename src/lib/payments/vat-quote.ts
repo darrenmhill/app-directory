@@ -41,7 +41,14 @@ export async function quote(app: AppInfo, country: string, api: StripeApi | null
 
 export function priceLine(q: Quote, days: number): string {
   const term = length(days);
-  const price = (pence: number) => `${priceText(pence)} ${term.startsWith("a ") ? term : `for ${term}`}`;
+  return line(q, term.startsWith("a ") ? term : `for ${term}`);
+}
+
+/** The same for a first payment with a discount, which `q` has already taken off. */
+export const firstPriceLine = (q: Quote, days: number) => line(q, `for the first ${length(days).replace(/^a /, "")}`);
+
+function line(q: Quote, time: string): string {
+  const price = (pence: number) => `${priceText(pence)} ${time}`;
   if (q.kind === "vat") return `${price(q.beforePence + q.taxPence)}, including ${Number(q.ratePercent.toFixed(1))}% VAT`;
   const tax = { none: "No VAT.", unknown: "VAT is added at checkout.", other: "Tax, if any, is shown at checkout." }[q.kind];
   return `${price(q.beforePence)}. ${tax}`;
