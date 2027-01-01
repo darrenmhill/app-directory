@@ -75,7 +75,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 ### In PE-CC
 
 - Verifies the signature and `version`, then sets `Organisation.tierId` to the tier with that slug and keeps `currentPeriodEnd`, `status` and the pending change for display.
-- `status: ended` or `past_due` beyond the period end → the organisation moves to the `demo` tier (data kept; PE-CC's rule). Which tier a lapsed organisation falls to is a setting, default `demo`.
+- No fallback to `demo` (owner, 1 Jan 2027): the demo account is for the demo area only and may end at any time; no paying organisation is ever moved to it. `status: ended`, or `past_due` beyond the period end → the organisation is **locked** (how it is locked, and how long its data is kept: open question). A self-service organisation starts on a paid plan or its trial; it never starts without one.
 - `/org/subscription` shows the plan, renewal date, pending change, and the buttons above. `/admin/tiers` is unchanged, except that a tier sold on this site shows its price (read from this site).
 - Monthly quotas: unchanged (calendar month); after an upgrade the new tier's full quota applies at once.
 
@@ -99,7 +99,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 
 ## Open questions (owner)
 
-- Is a free tier (PE-CC's `demo`) where organisations start and fall back to?
+- A locked organisation: can its members sign in and see only the subscription page (to pay again), or nothing? Is its data read-only or hidden? How long is it kept before deletion (e.g. 90 days), and is the org admin told before?
 
 ## Left to the builder
 
