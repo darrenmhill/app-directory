@@ -75,6 +75,17 @@ function stateOf(facts: PlanFacts, pending: PlanScheduleFacts | null) {
   };
 }
 
+/** Held until the transaction ends. Taken again in the same transaction, it is already held. */
+async function lock(tx: Prisma.TransactionClient, key: string) {
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+}
+
+/** One event at a time for a subscription: taken before Stripe is asked about it. */
+export const lockSubscription = (tx: Prisma.TransactionClient, id: string) => lock(tx, `plan-subscription:${id}`);
+
+/** One event at a time for an organisation's subscriptions: always taken after the subscription's. */
+export const lockOrganisation = (tx: Prisma.TransactionClient, app: string, account: string) => lock(tx, `plan:${app}:${account}`);
+
 const same = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b);
 
 async function notify(tx: Prisma.TransactionClient, sub: PlanSubscription) {
@@ -96,16 +107,40 @@ async function notify(tx: Prisma.TransactionClient, sub: PlanSubscription) {
  * - No change: nothing is written.
  * - Ended stays ended, whatever an older answer from Stripe says.
  * - A second live subscription for the organisation is not stored: answers null, and the caller
- *   cancels it. The first one stored is kept.
+ *   cancels it. The caller decides first which of the two is older (Stripe's `created`): when the
+ *   one being stored is, it passes `replacing`, the row of the newer one, which it takes over.
+ *   (Once the organisation has no live subscription, a late event for one that was cancelled as
+ *   a second one is stored like any other, as ended: the organisation has ended already.)
  * - Versions rise across an organisation's subscriptions, so the app never takes a new
  *   subscription's first notice for an old one. Only its current subscription (the live one,
  *   or else the newest) tells the app anything.
  *
  * Answers the stored row's ID, or null for a second subscription.
  */
-export async function recordPlan(facts: PlanFacts, pending: PlanScheduleFacts | null, email: string, tx: Prisma.TransactionClient): Promise<string | null> {
+export async function recordPlan(
+  facts: PlanFacts,
+  pending: PlanScheduleFacts | null,
+  email: string,
+  tx: Prisma.TransactionClient,
+  replacing?: string,
+): Promise<string | null> {
   const { app, account } = facts;
-  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`plan:${app}:${account}`}, 0))`);
+  await lockOrganisation(tx, app, account);
+
+  if (replacing) {
+    const sub = await tx.planSubscription.update({
+      where: { id: replacing },
+      data: {
+        stripeSubscriptionId: facts.id,
+        stripeCustomerId: facts.customerId,
+        ...(email ? { email } : {}),
+        ...stateOf(facts, pending),
+        version: { increment: 1 },
+      },
+    });
+    await notify(tx, sub);
+    return sub.id;
+  }
 
   const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: facts.id } });
   const live = await tx.planSubscription.findFirst({ where: { app, account, status: { not: "ended" } }, select: { id: true } });

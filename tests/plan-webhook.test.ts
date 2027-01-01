@@ -36,6 +36,8 @@ after(async () => {
 });
 
 const y2028 = new Date("2028-01-01T00:00:00Z"), y2029 = new Date("2029-01-01T00:00:00Z");
+/** When Stripe made a subscription: day n of 2027. */
+const made = (day: number) => new Date(Date.UTC(2027, 0, day));
 const meta = { app: "pecc", kind: "plan", account: "org_1", tier: "team" };
 
 const event = (type: string, object: object) => ({ type, data: { object } }) as unknown as Stripe.Event;
@@ -52,7 +54,7 @@ const refunded = (amount_refunded: number) => event("charge.refunded", { id: "ch
 
 const facts = (extra: Partial<PlanSubscriptionFacts> = {}): PlanSubscriptionFacts => ({
   id: "sub_p1", customerId: "cus_p1", app: "pecc", kind: "plan", account: "org_1", email: "buyer@example.com",
-  status: "trialing", tier: "team", interval: "month", extraSeats: 0, periodEnd: y2028, scheduleId: null, ...extra,
+  status: "trialing", tier: "team", interval: "month", extraSeats: 0, periodEnd: y2028, scheduleId: null, created: made(1), ...extra,
 });
 const invoice = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
   id, subscriptionId: "sub_p1", paymentIntentId: "pi_p1", chargeId: "ch_p1", email: "invoice@example.com",
@@ -260,7 +262,7 @@ test("a refund that arrives before its plan invoice is applied with the payment"
 
 test("a second subscription for the same organisation is cancelled and refunded, and never stored", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
-  const { api, now, cancelled, refundedIntents } = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "active", tier: "starter" } }, {
+  const { api, now, cancelled, refundedIntents } = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "active", tier: "starter", created: made(2) } }, {
     invoice: async (i) => invoice(i.id, { subscriptionId: i.id === "in_p2" ? "sub_p2" : "sub_p1", paymentIntentId: i.id === "in_p2" ? "pi_p2" : "pi_p1" }),
   });
   await handle(completed({ payment_status: "paid" }), api);
@@ -269,7 +271,7 @@ test("a second subscription for the same organisation is cancelled and refunded,
   await handle(invoiceEvent("invoice.paid", "in_p2", "sub_p2"), api);
   assert.deepEqual(refundedIntents, ["pi_p2"]);
   // Once refunded, a repeat asks for no second refund.
-  now.sub_p2 = { status: "ended", tier: "starter" };
+  now.sub_p2 = { status: "ended", tier: "starter", created: made(2) };
   const again = stripe(now, { invoice: async (i) => invoice(i.id, { subscriptionId: "sub_p2", paymentIntentId: "pi_p2", refundedPence: 2400 }) });
   await handle(invoiceEvent("invoice.paid", "in_p2", "sub_p2"), again.api);
   await handle(deleted("sub_p2"), again.api);
@@ -282,9 +284,56 @@ test("a second subscription for the same organisation is cancelled and refunded,
   assert.ok(warn.mock.calls.some((c) => c.arguments.join(" ").includes("sub_p2")));
 });
 
+test("of two subscriptions for one organisation the older is kept, even when the newer was stored first", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { api, cancelled, refundedIntents } = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "active", tier: "starter", created: made(2) } }, {
+    invoice: async (i) => invoice(i.id, { subscriptionId: i.id === "in_p2" ? "sub_p2" : "sub_p1", paymentIntentId: i.id === "in_p2" ? "pi_p2" : "pi_p1" }),
+  });
+  await handle(completed({ payment_status: "paid", subscription: "sub_p2" }), api);
+  await handle(invoiceEvent("invoice.paid", "in_p2", "sub_p2"), api);
+  const before = (await rows())[0];
+  assert.deepEqual([before.stripeSubscriptionId, before.tier, before.version], ["sub_p2", "starter", 1]);
+
+  await handle(completed({ payment_status: "paid" }), api);
+  assert.deepEqual([cancelled, refundedIntents], [["sub_p2"], ["pi_p2"]]);
+  const subs = await rows();
+  assert.deepEqual(subs.map((s) => [s.id, s.stripeSubscriptionId, s.tier, s.status, s.version]), [[before.id, "sub_p1", "team", "active", 2]]);
+  assert.deepEqual((await notices()).map((n) => [n.version, n.state.tier]), [[1, "starter"], [2, "team"]]);
+
+  // The newer one's later events change nothing, and its payment isn't refunded twice.
+  const again = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "ended", tier: "starter", created: made(2) } }, {
+    invoice: async (i) => invoice(i.id, { subscriptionId: "sub_p2", paymentIntentId: "pi_p2", refundedPence: 2400 }),
+  });
+  for (const e of [deleted("sub_p2"), invoiceEvent("invoice.paid", "in_p2", "sub_p2"), updated("sub_p2")]) await handle(e, again.api);
+  assert.deepEqual([again.cancelled, again.refundedIntents, await prisma.planNotice.count()], [[], [], 2]);
+  assert.equal((await rows())[0].stripeSubscriptionId, "sub_p1");
+});
+
+test("a slow answer from Stripe overtaken by a newer one never wins", async () => {
+  const { api: base } = stripe({ sub_p1: { status: "active" } });
+  await handle(completed(), base);
+  // The first call's answer is the subscription as it was before a seat was added.
+  let calls = 0;
+  const api = fakeStripe({
+    ...base,
+    planSubscription: async (id) => {
+      const first = ++calls === 1;
+      if (first) await new Promise((done) => setTimeout(done, 300));
+      return facts({ id, status: "active", extraSeats: first ? 0 : 1 });
+    },
+  });
+  const slow = handle(updated(), api);
+  await new Promise((done) => setTimeout(done, 50));
+  await handle(updated(), api);
+  await slow;
+  const sub = (await rows())[0];
+  assert.equal(sub.extraSeats, 1);
+  assert.equal((await notices()).at(-1)!.state.seats, 4);
+});
+
 test("a trial second subscription is cancelled with nothing to refund", async (t) => {
   t.mock.method(console, "warn", () => {});
-  const { api, cancelled, refundedIntents } = stripe({ sub_p1: {}, sub_p2: {} });
+  const { api, cancelled, refundedIntents } = stripe({ sub_p1: {}, sub_p2: { created: made(2) } });
   await handle(completed(), api);
   await handle(updated("sub_p2"), api);
   assert.deepEqual([cancelled, refundedIntents, (await rows()).length], [["sub_p2"], [], 1]);

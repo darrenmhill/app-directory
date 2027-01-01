@@ -26,6 +26,8 @@ export type PlanInterval = "month" | "year";
 export interface PlanSubscriptionFacts {
   id: string; customerId: string; app: string | null; kind: string | null; account: string | null; email: string;
   status: PlanStatus; tier: string | null; interval: PlanInterval | null; extraSeats: number; periodEnd: Date; scheduleId: string | null;
+  /** When Stripe made it: of two for one organisation, the older is kept. */
+  created: Date;
 }
 /** The change waiting in a subscription schedule, from the phase after the current one. */
 export interface PlanScheduleFacts { tier: string | null; interval: PlanInterval | null; extraSeats: number; from: Date }
@@ -44,6 +46,7 @@ export interface StripeApi {
   checkout(params: Stripe.Checkout.SessionCreateParams): Promise<string>;
   /** The tax on a price before tax, for a buyer in this country. */
   tax(pricePence: number, country: string): Promise<TaxQuote>;
+  /** Done already counts as done. */
   refund(paymentIntentId: string): Promise<void>;
   stopRenewal(subscriptionId: string): Promise<void>;
   cancelNow(subscriptionId: string): Promise<void>;
@@ -118,6 +121,7 @@ export function planSubscriptionFacts(s: Stripe.Subscription): PlanSubscriptionF
     ...planItemFacts(s.items.data),
     periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
     scheduleId: idOf(s.schedule),
+    created: date(s.created),
   };
 }
 
@@ -177,6 +181,19 @@ export async function cancelSubscription(stripe: Stripe, id: string): Promise<vo
   }
 }
 
+/**
+ * Refunds a payment in full. One already refunded counts as done, so that an event that comes
+ * again after a refund went through isn't refused for ever; any other failure is thrown.
+ */
+export async function refundPayment(stripe: Stripe, paymentIntentId: string): Promise<void> {
+  try {
+    await stripe.refunds.create({ payment_intent: paymentIntentId });
+  } catch (err) {
+    if (err instanceof Stripe.errors.StripeInvalidRequestError && err.code === "charge_already_refunded") return;
+    throw err;
+  }
+}
+
 // Page rendering waits for this one, so it gives up quickly.
 const WHILE_RENDERING = { timeout: 3000, maxNetworkRetries: 0 };
 
@@ -216,9 +233,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
       };
     },
 
-    async refund(paymentIntentId) {
-      await stripe.refunds.create({ payment_intent: paymentIntentId });
-    },
+    refund: (paymentIntentId) => refundPayment(stripe, paymentIntentId),
 
     async stopRenewal(subscriptionId) {
       await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });

@@ -5,7 +5,7 @@ import { findApp } from "../apps";
 import type { ChargeFacts, PlanSubscriptionFacts, StripeApi } from "../payments/stripe";
 import { chargeFacts } from "../payments/stripe";
 import { prisma } from "../prisma";
-import { recordPlan, type PlanFacts } from "./state";
+import { lockOrganisation, lockSubscription, recordPlan, type PlanFacts } from "./state";
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
 
@@ -15,25 +15,54 @@ function checked(facts: PlanSubscriptionFacts): facts is PlanFacts {
 }
 
 /**
- * Stores the subscription as Stripe has it now. A second live one for the same organisation
- * (two Checkouts opened before either was paid) is cancelled and answers null, as does a
- * subscription that isn't a plan's. Throws if Stripe or the database fails.
+ * A transaction holds its locks while Stripe is asked, which takes a few seconds at worst. The
+ * locks are per subscription and per organisation, and plan events are few, so waiting is rare;
+ * Prisma's default of 5 seconds would fail a slow Stripe answer, so it is longer.
+ */
+const WHILE_STRIPE_IS_ASKED = { timeout: 20_000 };
+
+/**
+ * Stores the subscription as Stripe has it now. Stripe is asked only once the subscription is
+ * locked, so that an answer read before a change can't be stored after it.
+ *
+ * Of two live subscriptions for one organisation (two Checkouts opened before either was paid)
+ * the older, by Stripe's `created`, is kept; the newer is cancelled, and its payments refunded.
+ * Answers null for the newer one, as for a subscription that isn't a plan's. Throws if Stripe or
+ * the database fails.
  */
 async function syncPlan(subscriptionId: string, api: StripeApi, fallbackEmail = "", ended = false): Promise<{ id: string | null; facts: PlanSubscriptionFacts }> {
-  const facts = await api.planSubscription(subscriptionId);
-  if (!checked(facts)) {
-    console.warn(`Stripe subscription ${subscriptionId} is not a plan this site sells (app ${facts.app}, kind ${facts.kind}, account ${facts.account}): ignored`);
-    return { id: null, facts };
-  }
-  // Final, whatever Stripe answers.
-  if (ended) facts.status = "ended";
-  const pending = facts.scheduleId && facts.status !== "ended" ? await api.planSchedule(facts.scheduleId) : null;
-  const id = await prisma.$transaction((tx) => recordPlan(facts, pending, facts.email || fallbackEmail, tx));
-  if (id === null) {
+  const result = await prisma.$transaction(async (tx) => {
+    await lockSubscription(tx, subscriptionId);
+    const facts = await api.planSubscription(subscriptionId);
+    if (!checked(facts)) {
+      console.warn(`Stripe subscription ${subscriptionId} is not a plan this site sells (app ${facts.app}, kind ${facts.kind}, account ${facts.account}): ignored`);
+      return { id: null, facts };
+    }
+    // Final, whatever Stripe answers.
+    if (ended) facts.status = "ended";
+    const pending = facts.scheduleId && facts.status !== "ended" ? await api.planSchedule(facts.scheduleId) : null;
+    const email = facts.email || fallbackEmail;
+
+    await lockOrganisation(tx, facts.app, facts.account);
+    const stored = await tx.planSubscription.findUnique({ where: { stripeSubscriptionId: subscriptionId }, select: { id: true } });
+    const live = stored ? null : await tx.planSubscription.findFirst({ where: { app: facts.app, account: facts.account, status: { not: "ended" } } });
+    if (live && (await api.planSubscription(live.stripeSubscriptionId)).created > facts.created) {
+      // The stored one is the newer: it is cancelled and refunded first, so that a failure leaves it as it was.
+      console.warn(`Stripe subscription ${live.stripeSubscriptionId} is a second one for ${facts.app} organisation ${facts.account}, newer than ${subscriptionId}: cancelled and refunded, and replaced by it`);
+      await api.cancelNow(live.stripeSubscriptionId);
+      const paid = await tx.payment.findMany({ where: { planSubscriptionId: live.id, stripePaymentIntentId: { not: null } } });
+      for (const payment of paid) if (payment.amountPence > payment.refundedPence) await api.refund(payment.stripePaymentIntentId!);
+      return { id: await recordPlan(facts, pending, email, tx, live.id), facts };
+    }
+    return { id: await recordPlan(facts, pending, email, tx), facts };
+  }, WHILE_STRIPE_IS_ASKED);
+
+  const { id, facts } = result;
+  if (id === null && checked(facts)) {
     console.warn(`Stripe subscription ${subscriptionId} is a second one for ${facts.app} organisation ${facts.account}: cancelled, and not stored; a payment for it is refunded`);
     if (facts.status !== "ended") await api.cancelNow(subscriptionId);
   }
-  return { id, facts };
+  return result;
 }
 
 async function invoicePaid(object: Stripe.Invoice, api: StripeApi) {

@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
 import Stripe from "stripe";
 
-import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, stripeAdapter, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -117,6 +117,16 @@ test("cancelling succeeds when there is nothing left to cancel, and only then", 
   }
 });
 
+test("a refund already made counts as done, and any other failure is thrown", async () => {
+  const invalid = (code?: string) => new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", code, message: "no" });
+  const stripe = (failure?: Error) => ({ refunds: { create: async () => { if (failure) throw failure; } } }) as unknown as Stripe;
+  await refundPayment(stripe(), "pi_1");
+  await refundPayment(stripe(invalid("charge_already_refunded")), "pi_1");
+  for (const failure of [invalid(), invalid("resource_missing"), new Stripe.errors.StripeConnectionError({ message: "offline" } as never)]) {
+    await assert.rejects(refundPayment(stripe(failure), "pi_1"), (err) => err === failure);
+  }
+});
+
 const planItem = (role: string, quantity: number, interval = "month", where: "item" | "product" = "product") => ({
   id: `si_${role}`,
   quantity,
@@ -129,6 +139,7 @@ const planSub = (fields: object = {}) =>
     metadata: { app: "pecc", kind: "plan", account: "org_1", tier: "team" },
     items: { data: [planItem("base", 1, "year"), planItem("extra", 2, "year")] },
     schedule: null,
+    created: 1_790_000_000,
     ...fields,
   });
 
@@ -136,6 +147,7 @@ test("a plan subscription is read into its tier, interval and extra seats", () =
   assert.deepEqual(planSubscriptionFacts(planSub()), {
     id: "sub_1", customerId: "cus_1", app: "pecc", kind: "plan", account: "org_1", email: "a@example.com",
     status: "active", tier: "team", interval: "year", extraSeats: 2, periodEnd: new Date(periodEnd * 1000), scheduleId: null,
+    created: new Date(1_790_000_000_000),
   });
   assert.equal(planSubscriptionFacts(planSub({ schedule: "sub_sched_1" })).scheduleId, "sub_sched_1");
   assert.equal(planSubscriptionFacts(planSub({ schedule: { id: "sub_sched_2" } })).scheduleId, "sub_sched_2");
