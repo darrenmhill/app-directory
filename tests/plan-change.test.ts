@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
-import { after, beforeEach, test } from "node:test";
+import { after, beforeEach, mock, test } from "node:test";
 import Stripe from "stripe";
 
 import type { Plan } from "../src/generated/prisma/client";
@@ -447,4 +447,36 @@ test("the plan API's endpoints share one limit per app", async () => {
     assert.equal(response.status, 503);
   }
   assert.deepEqual(await answer(await GET(get("plan?account=org_1"), { params })), refused(429, "busy"));
+});
+
+test("a Stripe call that might not end before the change's lock does is not started", async () => {
+  await subscription();
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const { api, seen } = stripe({}, null, {
+      // Stripe answers so slowly that the lock's time is almost gone.
+      planSubscription: async () => {
+        mock.timers.tick(110_000);
+        return (await stripe().api.planSubscription("sub_1"));
+      },
+    });
+    assert.deepEqual(await change({ tier: "pro", interval: "month" }, api), refused(502, "unavailable"));
+    assert.deepEqual(seen, []);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a failed read after an upgrade is told as a waiting part not scheduled", async (t) => {
+  await subscription({ extraSeats: 2, pendingExtraSeats: 0, pendingFrom: periodEnd });
+  const logged = t.mock.method(console, "error", () => {});
+  let updated = false;
+  const base = await stripe({ extraSeats: 2 }, { tier: "team", interval: "month", extraSeats: 0, from: periodEnd }).api.planSubscription("sub_1");
+  const { api, seen } = stripe({ extraSeats: 2 }, { tier: "team", interval: "month", extraSeats: 0, from: periodEnd }, {
+    planSubscription: async () => { if (updated) throw new Error("Stripe is down"); return base; },
+    updatePlanNow: async () => { updated = true; },
+  });
+  assert.deepEqual(await change({ tier: "pro", interval: "month" }, api), refused(502, "unavailable"));
+  assert.deepEqual(seen.map((s) => s.name), ["releasePlanSchedule"]);
+  assert.match(String(logged.mock.calls[0].arguments[0]), /must ask for that part again on its own/);
 });

@@ -73,17 +73,17 @@ export interface StripeApi {
   stopRenewal(subscriptionId: string): Promise<void>;
   cancelNow(subscriptionId: string, options?: CallOptions): Promise<void>;
   planSubscription(id: string): Promise<PlanSubscriptionFacts>;
-  /** Changes the plan at once and charges the difference pro rata now; fails if it can't be paid. */
+  /** Changes the plan at once and charges the difference pro rata now; fails if it can't be paid. Two requests, each with `UNDER_LOCK`. */
   updatePlanNow(id: string, items: PlanItems, metadata: Record<string, string>): Promise<void>;
-  /** Moves to these items at `from` (the end of the paid period), with no refund or credit. */
+  /** Moves to these items at `from` (the end of the paid period), with no refund or credit. Three requests, each with `UNDER_LOCK`. */
   schedulePlanChange(id: string, items: PlanItems, metadata: Record<string, string>, from: Date): Promise<void>;
   /** The change waiting in the schedule, or null when there is none. */
   planSchedule(scheduleId: string): Promise<PlanScheduleFacts | null>;
-  /** Drops a waiting change: the subscription goes on as it is. One already released counts as done. */
+  /** Drops a waiting change: the subscription goes on as it is. One already released counts as done. Up to two requests, each with `UNDER_LOCK`. */
   releasePlanSchedule(scheduleId: string): Promise<void>;
   /** Answers the address of a Customer Portal session. */
   portal(customerId: string, returnUrl: string): Promise<string>;
-  /** Answers the new product's ID. */
+  /** Answers the new product's ID. With `UNDER_LOCK`: a plan change makes products under its lock. */
   createProduct(name: string, metadata: Record<string, string>): Promise<string>;
 }
 
@@ -303,7 +303,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
 
     async updatePlanNow(id, items, metadata) {
       // The item IDs are read fresh, so a change never adds a second base or extra item.
-      const current = await stripe.subscriptions.retrieve(id, { expand: ["items.data.price.product"] });
+      const current = await stripe.subscriptions.retrieve(id, { expand: ["items.data.price.product"] }, UNDER_LOCK);
       const existing = (role: Role) => current.items.data.find((item) => roleOf(item) === role);
       const [base, extra] = [existing("base"), existing("extra")];
       const next: Stripe.SubscriptionUpdateParams.Item[] = phaseItems(items).map((item) => {
@@ -316,15 +316,15 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
         metadata,
         proration_behavior: "always_invoice",
         payment_behavior: "error_if_incomplete",
-      });
+      }, UNDER_LOCK);
     },
 
     async schedulePlanChange(id, items, metadata, from) {
-      const subscription = await stripe.subscriptions.retrieve(id);
+      const subscription = await stripe.subscriptions.retrieve(id, {}, UNDER_LOCK);
       const scheduleId = idOf(subscription.schedule);
       const schedule = scheduleId
-        ? await stripe.subscriptionSchedules.retrieve(scheduleId)
-        : await stripe.subscriptionSchedules.create({ from_subscription: id });
+        ? await stripe.subscriptionSchedules.retrieve(scheduleId, {}, UNDER_LOCK)
+        : await stripe.subscriptionSchedules.create({ from_subscription: id }, UNDER_LOCK);
       const current = schedule.phases.find((phase) => phase.start_date === schedule.current_phase?.start_date) ?? schedule.phases[0];
       const start = Math.floor(from.getTime() / 1000);
       // Only the current phase is kept as it is: a change already waiting is replaced. Tax is
@@ -349,7 +349,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
             items: phaseItems(items),
           },
         ],
-      });
+      }, UNDER_LOCK);
     },
 
     async planSchedule(scheduleId) {
@@ -369,7 +369,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
     },
 
     async createProduct(name, metadata) {
-      return (await stripe.products.create({ name, metadata })).id;
+      return (await stripe.products.create({ name, metadata }, UNDER_LOCK)).id;
     },
   };
 }

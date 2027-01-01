@@ -2,7 +2,7 @@
 import { sign } from "node:crypto";
 import { Prisma, type Plan, type PlanSubscription } from "@/generated/prisma/client";
 import { signingKey } from "../licensing/pass";
-import type { PlanScheduleFacts, PlanSubscriptionFacts } from "../payments/stripe";
+import { UNDER_LOCK_LONGEST_MS, type PlanScheduleFacts, type PlanSubscriptionFacts } from "../payments/stripe";
 
 /** What the app is told: times in seconds, seats with the included users. */
 export interface PlanState {
@@ -80,6 +80,24 @@ function stateOf(facts: PlanFacts, pending: PlanScheduleFacts | null) {
 /** Held until the transaction ends. Taken again in the same transaction, it is already held. */
 async function lock(tx: Prisma.TransactionClient, key: string) {
   await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+}
+
+const MARGIN_MS = 2_000;
+
+/**
+ * For Stripe calls made while a transaction holds locks (each with `UNDER_LOCK`): started before
+ * the transaction, so it runs ahead of Prisma's clock. The answer is called before each call with
+ * the number of requests it makes, and throws, calling nothing, when their longest time and a
+ * margin no longer fit in the transaction's `timeout`, because the locks end with it.
+ */
+export function deadline(timeout: number) {
+  const started = Date.now();
+  return (calls = 1) => {
+    const elapsed = Date.now() - started;
+    if (elapsed + calls * UNDER_LOCK_LONGEST_MS + MARGIN_MS > timeout) {
+      throw new Error(`Out of time under the locks (${elapsed} ms of ${timeout} ms): nothing more is asked of Stripe`);
+    }
+  };
 }
 
 /** One event at a time for a subscription: taken before Stripe is asked about it. */

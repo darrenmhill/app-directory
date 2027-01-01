@@ -12,7 +12,7 @@ import { ACCOUNT_PATTERN, planRequest, refuse } from "./api-auth";
 import { isOwnAddress } from "./checkout";
 import { currentSubscription, findPlan, hasSubscribed, isSelfService, liveSubscription, planSettings, priceFor } from "./plans";
 import { ensurePlanProducts } from "./products";
-import { lockPlanChange } from "./state";
+import { deadline, lockPlanChange } from "./state";
 
 /** A tier, an interval and a number of extra seats. */
 export interface PlanChoice { plan: Plan; interval: PlanInterval; extraSeats: number }
@@ -72,6 +72,27 @@ async function itemsFor(app: string, choice: PlanChoice, api: StripeApi, billed:
 const isCardFailure = (err: unknown) => err instanceof Stripe.errors.StripeCardError;
 
 /**
+ * The lock ends with the transaction, so the transaction must outlast every Stripe call made
+ * under it. Each call has `UNDER_LOCK`, and none is started unless its longest time still fits
+ * (`deadline`). 120 s fits the usual longest path (read, schedule read, release, upgrade, read
+ * again, schedule: 10 requests) with room to spare; a path that makes products as well may run
+ * out, and then stops before its next call.
+ */
+const WHILE_CHANGING = { maxWait: 10_000, timeout: 120_000 };
+
+/** Requests each call makes, for the time check. Any other call is one. */
+const REQUESTS: Partial<Record<keyof StripeApi, number>> = { updatePlanNow: 2, schedulePlanChange: 3, releasePlanSchedule: 2 };
+
+/** The same Stripe, with the time checked before each call. */
+function checkedInTime(api: StripeApi, inTime: (calls?: number) => void): StripeApi {
+  const entries = Object.entries(api).map(([name, call]) => [
+    name,
+    typeof call === "function" ? (...args: unknown[]) => (inTime(REQUESTS[name as keyof StripeApi] ?? 1), call(...args)) : call,
+  ]);
+  return Object.fromEntries(entries) as StripeApi;
+}
+
+/**
  * Asks Stripe for the move. The subscription is read from Stripe, with the change waiting in its
  * schedule; what is asked replaces that part of the waiting change, and the rest of it still waits.
  *
@@ -82,10 +103,11 @@ const isCardFailure = (err: unknown) => err instanceof Stripe.errors.StripeCardE
  *
  * Answers 202: what happened reaches the app by the webhook and a notice, never in this answer.
  */
-export async function changePlan(app: AppInfo, account: string, move: PlanMove, api: StripeApi): Promise<Response> {
+export async function changePlan(app: AppInfo, account: string, move: PlanMove, unchecked: StripeApi): Promise<Response> {
   const live = await liveSubscription(app.slug, account);
   if (!live) return (await hasSubscribed(app.slug, account)) ? refuse(409, "ended") : refuse(404, "none");
 
+  const api = checkedInTime(unchecked, deadline(WHILE_CHANGING.timeout));
   return prisma.$transaction(
     async (tx) => {
       await lockPlanChange(tx, live.stripeSubscriptionId);
@@ -147,19 +169,23 @@ export async function changePlan(app: AppInfo, account: string, move: PlanMove, 
       if (atPeriodEnd) {
         // After an upgrade the subscription is read again: monthly to yearly moves the period's end
         // to the end of the paid year, where what still waits must start.
-        const billedNow = now ? await api.planSubscription(facts.id) : facts;
-        const billed = [{ choice: afterNow, prices: billedNow.prices }, ...(waiting ? [{ choice: waiting, prices: pending!.prices }] : [])];
         try {
+          const billedNow = now ? await api.planSubscription(facts.id) : facts;
+          const billed = [{ choice: afterNow, prices: billedNow.prices }, ...(waiting ? [{ choice: waiting, prices: pending!.prices }] : [])];
           await api.schedulePlanChange(facts.id, await itemsFor(app.slug, next, api, billed), metadata(next), billedNow.periodEnd);
         } catch (err) {
-          if (now) console.error(`[Plans] ${facts.id} was changed at once, but what waits for the period's end was not scheduled (the app can ask again):`, err instanceof Error ? err.message : err);
+          if (now) {
+            console.error(
+              `[Plans] ${facts.id} was changed at once, but what waits for the period's end was not scheduled: the app must ask for that part again on its own:`,
+              err instanceof Error ? err.message : err,
+            );
+          }
           throw err;
         }
       }
       return Response.json({ accepted: true }, { status: 202 });
     },
-    // Stripe is asked under the lock, and may be slow.
-    { maxWait: 10_000, timeout: 60_000 },
+    WHILE_CHANGING,
   );
 }
 

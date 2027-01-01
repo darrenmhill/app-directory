@@ -4,9 +4,9 @@ import type Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
 import { findApp } from "../apps";
 import type { ChargeFacts, InvoiceFacts, PlanSubscriptionFacts, StripeApi } from "../payments/stripe";
-import { chargeFacts, UNDER_LOCK, UNDER_LOCK_LONGEST_MS } from "../payments/stripe";
+import { chargeFacts, UNDER_LOCK } from "../payments/stripe";
 import { prisma } from "../prisma";
-import { lockOrganisation, lockSubscription, recordPlan, type PlanFacts } from "./state";
+import { deadline, lockOrganisation, lockSubscription, recordPlan, type PlanFacts } from "./state";
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
 
@@ -29,18 +29,6 @@ function checked(facts: PlanSubscriptionFacts): facts is PlanFacts {
  * read the subscription after a refused cancel: two calls) can still start 12 s in.
  */
 const WHILE_STRIPE_IS_ASKED = { timeout: 40_000 };
-const MARGIN_MS = 2_000;
-
-/** Throws, before a Stripe call that might not end before the transaction does, so that Stripe sends the event again. */
-function deadline(timeout: number) {
-  const started = Date.now();
-  return (calls = 1) => {
-    const elapsed = Date.now() - started;
-    if (elapsed + calls * UNDER_LOCK_LONGEST_MS + MARGIN_MS > timeout) {
-      throw new Error(`Out of time under the locks (${elapsed} ms of ${timeout} ms): Stripe will send the event again`);
-    }
-  };
-}
 
 /**
  * Stores the subscription as Stripe has it now, and the invoice's payment with it when there is

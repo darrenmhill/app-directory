@@ -260,6 +260,8 @@ test("a change now replaces both items' prices and charges the difference at onc
     base: { productId: "prod_base", unitAmount: 5000, interval: "year" },
     extra: { productId: "prod_extra", unitAmount: 1000, interval: "year", quantity: 3 },
   }, { tier: "pro" });
+  // Made under a change's lock, so each request gives up in time.
+  assert.deepEqual(sent[0], ["subscriptions.retrieve", "sub_1", { expand: ["items.data.price.product"] }, UNDER_LOCK]);
   assert.deepEqual(sent[1], ["subscriptions.update", "sub_1", {
     items: [
       { id: "si_base", price_data: priceData("prod_base", 5000, "year"), quantity: 1, metadata: { role: "base" } },
@@ -268,7 +270,7 @@ test("a change now replaces both items' prices and charges the difference at onc
     metadata: { tier: "pro" },
     proration_behavior: "always_invoice",
     payment_behavior: "error_if_incomplete",
-  }]);
+  }, UNDER_LOCK]);
 });
 
 test("a change now adds the extra item when there is none, and removes it at no extra seats", async () => {
@@ -305,7 +307,8 @@ test("a change at the period end keeps the current phase and adds the next, made
   const { api, sent } = recorder({ schedule: schedule([currentPhase]) });
   await api.schedulePlanChange("sub_1", items, { tier: "solo" }, from);
   assert.deepEqual(sent.map(([name]) => name), ["subscriptions.retrieve", "subscriptionSchedules.create", "subscriptionSchedules.update"]);
-  assert.deepEqual(sent[1], ["subscriptionSchedules.create", { from_subscription: "sub_1" }]);
+  assert.deepEqual(sent[0], ["subscriptions.retrieve", "sub_1", {}, UNDER_LOCK]);
+  assert.deepEqual(sent[1], ["subscriptionSchedules.create", { from_subscription: "sub_1" }, UNDER_LOCK]);
   assert.deepEqual(sent[2], ["subscriptionSchedules.update", "sub_sched_1", {
     end_behavior: "release",
     proration_behavior: "none",
@@ -325,7 +328,7 @@ test("a change at the period end keeps the current phase and adds the next, made
         ],
       },
     ],
-  }]);
+  }, UNDER_LOCK]);
 
   // With a schedule already there, it is reused, and a trial in the current phase is kept.
   const again = recorder({
@@ -370,7 +373,7 @@ test("a pending change is released, a portal session opened and a product made",
     // Asked while a change holds its lock, so it gives up in time.
     ["subscriptionSchedules.release", "sub_sched_1", {}, UNDER_LOCK],
     ["billingPortal.sessions.create", { customer: "cus_1", return_url: "https://pe-cc.example/org/billing" }],
-    ["products.create", { name: "PE-CC Team", metadata: { app: "pecc", tier: "team", role: "base" } }],
+    ["products.create", { name: "PE-CC Team", metadata: { app: "pecc", tier: "team", role: "base" } }, UNDER_LOCK],
   ]);
 });
 
