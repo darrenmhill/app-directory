@@ -51,3 +51,12 @@ Ruling (T7): changing a plan's includedUsers or maxUsers in admin applies to eve
 Task 7: fix round 1/5 (Important + 4 minors; 2ff7c41).
 Ruling (T7 follow-up, final wave): two notices with the same version can differ (admin seat change). Site outbox: among rows with the same highest version for an account, send only the newest (createdAt) and supersede the rest. PE-CC: an equal version is re-applied only if its issued >= the stored issued. PE-CC plan updated.
 Task 7: re-review round 1 clean (2 new minors). Owner: 'Fix and push.' → round 2 for both minors, then push.
+Task 7: fix round 2/5 (addressed; ebd1dfa). Task 7: complete (commits a83a76e..ebd1dfa, 2 fix rounds, re-review clean).
+Task 7: minor (deferred, final wave): lockedOnTier re-read can include a subscription that joined the tier during the lock wait, its organisation unlocked (re-read after locking and lock any new organisation, or retry).
+Ruling (T8): canonical legal URLs are <app path>/terms and /privacy (/pecc/terms); PE-CC plan links updated — both serve — cost if wrong: one link change in PE-CC.
+Ruling (T8): the 30-day price-rise email stays (same promise as the InziteAudio terms the owner approved); it is a manual owner duty until a price-rise feature exists — owner told. Deletion emails 30/7 days are PE-CC's (its Task 6).
+Ruling (T8): the plan-app privacy page gets an app-specific part for what the app itself stores; Task 9 adds the slot (AppInfo field); PE-CC's text is written from PE-CC's actual schema, not guessed, and flagged for legal review.
+Task 8: complete (commits ebd1dfa..d886015, review clean). Task 8: minor (deferred, final wave): Minors in task-8-review.md. Cannot-verify: lock and 30/7-day deletion emails are PE-CC's (its Tasks 5-6) — verified against the PE-CC plan at PE-CC's final review.
+Ruling (T9): TERMS_DATE moves to 2027-01-01 (InziteAudio buyers accept the moved terms again) — the text moved pages, so asking again is the honest default — cost if wrong: one extra consent click.
+Ruling (T9): no money cap is invented for plan apps; owner/legal decides (listed for the owner).
+Task 9: fix round 1/5 STOPPED (implementer hit the usage limit). Partial edits committed as WIP (1 test failing: 'a plan app's pages…' expects Cloudflare Turnstile). Owner: 'Push' → pushed branch only, not main. Resume: SendMessage to the Task 9 implementer, or a fresh one with task-9-review.md + this WIP commit.

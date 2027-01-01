@@ -100,7 +100,7 @@
 
 **Files:** Create `src/app/signup/page.tsx`, `src/app/api/signup/route.ts`, `src/app/api/signup/confirm/route.ts`, `model SignupToken { id, userId, tokenHash @unique, expiresAt, usedAt }`.
 
-**Behaviour:** as Global Constraints. Password rules as the existing password code (`src/lib/auth/passwords.ts`). Links to the terms and privacy pages on the billing site (`{BILLING_URL}/apps/pecc/terms`, `/privacy`) with a required consent box. After confirming: signed in, on `/org/billing`.
+**Behaviour:** as Global Constraints. Password rules as the existing password code (`src/lib/auth/passwords.ts`). Links to the terms and privacy pages on the billing site (`{BILLING_URL}/pecc/terms` and `{BILLING_URL}/pecc/privacy` (canonical; `/apps/pecc/…` also serves)) with a required consent box. After confirming: signed in, on `/org/billing`.
 
 - [ ] Steps: failing tests (rate limit, Turnstile refusal, same answer for existing address, token single-use and expiry, organisation created `LOCKED` with the user as `ADMIN`) → implement → green → commit.
 

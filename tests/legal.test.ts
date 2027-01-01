@@ -10,7 +10,7 @@ import TermsPage from "../src/app/plans/[slug]/terms/page";
 import GeneralPrivacyPage from "../src/app/privacy/page";
 import sitemap from "../src/app/sitemap";
 import GeneralTermsPage from "../src/app/terms/page";
-import { apps, routes } from "../src/lib/apps";
+import { apps, planApps, routes, type AppInfo } from "../src/lib/apps";
 import { downloadLink, hasAccepted, TERMS_DATE } from "../src/lib/apps/legal";
 import { planPages, publishedPlanApps } from "../src/lib/plans/legal";
 import { prisma } from "../src/lib/prisma";
@@ -153,12 +153,12 @@ const lacks = (text: string, words: string[]) => words.forEach((w) => assert.ok(
 const links = (html: string, href: string) => assert.ok(html.includes(`href="${href}"`), href);
 /** Words that now belong to the general pages only. */
 const GENERAL_TERMS = ["09266996", "limits our responsibility for death or injury", "losses neither of us could have expected", "law of England and Wales"];
-const GENERAL_PRIVACY = ["09266996", "Railway for hosting", "record technical details", "Cloudflare Turnstile", "never reach this site and", "Information Commissioner", "We never sell your information", "Messages for as long as"];
+const GENERAL_PRIVACY = ["09266996", "Railway for hosting", "record technical details", "Cloudflare Turnstile", "Your card details go to Stripe and never reach this site.", "Information Commissioner", "We never sell your information", "Messages for as long as"];
 
 test("the general terms say who we are, how to reach us, the limits, the law and that app terms win", async () => {
   const { html, text } = await page(GeneralTermsPage);
   assert.match(text, COMPANY_NUMBER);
-  has(text, [...GENERAL_TERMS, "Lynton House", "add to these and win where they differ", "If we change these terms, we will put the new ones here", "Last changed on"]);
+  has(text, [...GENERAL_TERMS, "Lynton House", "add to these and win where they differ", "Last changed on"]);
   links(html, "/contact");
   links(html, "/privacy");
 });
@@ -191,17 +191,34 @@ test("a plan app’s pages link the general ones and keep only what is about the
   }
 });
 
-test("a plan app’s privacy policy says what the app itself holds, only if the app says", async () => {
+test("a plan app’s privacy policy says what the app holds and who else gets it, only if the app says", async () => {
   await team();
   const text = await read(PrivacyPage);
-  has(text, ["What PE-CC itself holds", ...apps.pecc.privacyAppData!]);
-  const { privacyAppData } = apps.pecc;
-  delete apps.pecc.privacyAppData;
+  const { holds, sharedWith } = apps.pecc.privacy!;
+  // The apostrophes in the markup are the same characters, so the sentences read as written
+  has(text, ["What PE-CC itself holds", "Who else sees it", ...holds, ...sharedWith]);
+  const { privacy } = apps.pecc;
+  delete apps.pecc.privacy;
   try {
-    assert.doesNotMatch(await read(PrivacyPage), /itself holds/);
+    assert.doesNotMatch(await read(PrivacyPage), /itself holds|Who else sees it/);
   } finally {
-    apps.pecc.privacyAppData = privacyAppData;
+    apps.pecc.privacy = privacy;
   }
+});
+
+test("PE-CC names each outside service its code sends data to", async () => {
+  await team();
+  const text = await read(PrivacyPage);
+  has(text, ["Railway", "Anthropic", "Ollama server", "search service", "ollama.com", "Brave Search", "DuckDuckGo", "Beauhurst", "OpenCorporates", "Crunchbase", "Creditsafe", "Companies House", "Companies Registration Office", "Brønnøysund", "ARES", "PRH", "GLEIF", "Contracts Finder", "TED", "Resend", "Cloudflare Turnstile"]);
+});
+
+test("an app that says what it holds says who else gets it", () => {
+  // @ts-expect-error holds without sharedWith is refused by the type, which `tsc` checks
+  const half: AppInfo["privacy"] = { holds: ["Names."] };
+  assert.ok(half);
+  const complete = (privacy: AppInfo["privacy"]) => !privacy?.holds.length || !!privacy.sharedWith?.length;
+  assert.equal(complete(half), false);
+  for (const app of planApps()) assert.ok(complete(app.privacy), app.slug);
 });
 
 test("an app on its own address links the general pages on this one", async () => {
@@ -220,4 +237,19 @@ test("an app on its own address links the general pages on this one", async () =
 test("the sitemap lists the general pages", async () => {
   const urls = (await sitemap()).map((entry) => entry.url.replace(/^https?:\/\/[^/]+/, ""));
   has(urls.join(" ") + " ", [" /terms ", " /privacy "]);
+});
+
+test("the general policy’s list of recipients is about this site, and it claims no role over what organisations put in", async () => {
+  const { text } = await page(GeneralPrivacyPage);
+  has(text, [
+    "For this website and its payments, only the companies",
+    "Each app’s own privacy policy lists any others that app uses",
+    "is responsible for the information this website keeps about you",
+    "An organisation that uses one of our web apps decides what it puts into it, and we store and process that to run the service",
+    "link to your licence key",
+    "Apps we publish elsewhere",
+    "If we change this policy or an app’s own",
+  ]);
+  lacks(text, ["is responsible for this information", "says how long we keep the rest"]);
+  has((await page(GeneralTermsPage)).text, ["If we change these terms or an app’s own"]);
 });

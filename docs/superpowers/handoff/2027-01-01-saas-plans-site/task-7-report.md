@@ -43,3 +43,11 @@ Tests (`DATABASE_URL=...app_test`):
 - `npm test` 338/338; `npx tsc --noEmit` clean; `npm run lint` 0 errors (8 earlier warnings); `npm run build` compiled.
 
 Remaining edge cases, not handled: a subscription first stored while a save is committing could get a notice with the old seats (Send state again fixes it); with more than one server instance, an older same-version notice already in flight could arrive after the newer one.
+
+## Fix round 2 (re-review task-7-rereview.md)
+1. The above-most check now runs inside the save's transaction, after taking each affected organisation's lock (the webhook's lock) and reading again. A save is refused only if it takes some live subscription further above `maxUsers` (current or waiting seats). So raising or keeping `maxUsers` with the same `includedUsers`, or any improvement, always saves.
+   - Judgment to check: the instruction's "a save that raises maxUsers or does not lower it is never refused" is not followed literally when `includedUsers` is raised: that pushes subscriptions further above the most, so it is still refused (as in round 1). To follow it literally, refuse only when `maxUsers` is lowered.
+   - A checkout opened before the save and paid after it can still be stored above the new most: the webhook must record what was paid. Such a subscription no longer blocks later saves that don't make it worse.
+2. Chose rename back on a failed save (not rename after commit), which keeps the binding rule "Stripe first; a Stripe failure leaves the DB unchanged". The rename now happens inside the transaction, after the refusal check (a refused save never calls Stripe). If the save then fails, the product gets the stored name again, best effort; a failure is logged with the name to set by hand. Cost: the organisation locks are held for that one Stripe call (bounded by `UNDER_LOCK`).
+
+Tests: RED 21 pass / 3 new fail; GREEN `tests/plans-admin.test.ts` 24/24; `npm test` 341/341; `npx tsc --noEmit` clean; lint 0 errors (8 earlier warnings); `npm run build` compiled.

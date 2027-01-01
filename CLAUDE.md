@@ -151,6 +151,8 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 
 ## Plans (web apps)
 
+**Before a plan app's first sale: legal review of its privacy page, including role, lawful basis and retention** (its pages are 404 until a plan is on sale).
+
 A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisation subscribes to a tier, with included users and perhaps extra seats, monthly or yearly. It has no licence keys, activations or key emails, and no app pages, downloads or releases here. Spec: `docs/superpowers/specs/2027-01-01-saas-plans-design.md`.
 
 - `PlanApp`: per app, `selfServeMaxUsers` (default 5), `trialDays` (default 0, no trial) and `extraProductId`
@@ -197,7 +199,8 @@ A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisat
 
 - General pages: `src/app/terms` and `src/app/privacy` hold what is true for every app and the site: who Inzite is (`COMPANY` in `src/lib/company.ts`), contact, liability, law, changes, payments and Stripe, messages, the website, who else sees it, rights
 - App pages hold **only app-specific text** (InziteAudio: `src/app/apps/inziteaudio/{terms,privacy}`; plan apps: `src/components/plan-legal`). Each opens by saying it adds to the general page, linking it (`generalPage`, absolute for an app with its own `host`), and wins where they differ. Never copy a general clause into an app page
-- What a plan app itself stores about people is `privacyAppData` on its entry in `src/lib/apps`, shown on its privacy policy when set. Write it from the app's database schema
+- `privacy: { holds, sharedWith }` on a plan app's entry in `src/lib/apps` is what the app stores about people and every outside service its code sends data to; its privacy policy shows both. Write them from the app's code, and change them when it adds a service. The general list of recipients is for this site only
+- State no legal role, lawful basis or retention period that nobody has decided
 - Dates shown: `TERMS_DATE` (`src/lib/apps/legal.ts`) for InziteAudio, `CHANGED` in `src/components/legal-page.tsx` for the general and plan pages. A change to the general terms changes `TERMS_DATE` too, so downloaders accept them again
 - The texts are drafts for the owner's lawyer
 
