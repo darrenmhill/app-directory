@@ -40,6 +40,14 @@ export interface PlanItems {
   extra?: { productId: string; unitAmount: number; interval: PlanInterval; quantity: number };
 }
 
+/** How long a call may take, for calls made while a transaction holds locks. */
+export type CallOptions = Pick<Stripe.RequestOptions, "timeout" | "maxNetworkRetries">;
+/**
+ * For calls made while a plan event's transaction (20 seconds) holds its locks: two tries of at
+ * most 6 seconds, so a slow Stripe fails the transaction cleanly and Stripe sends the event again.
+ */
+export const UNDER_LOCK: CallOptions = { timeout: 6_000, maxNetworkRetries: 1 };
+
 export interface StripeApi {
   /** Throws if the signature is wrong. */
   event(raw: string, signature: string): Stripe.Event;
@@ -50,9 +58,11 @@ export interface StripeApi {
   /** The tax on a price before tax, for a buyer in this country. */
   tax(pricePence: number, country: string): Promise<TaxQuote>;
   /** Done already counts as done. */
-  refund(paymentIntentId: string): Promise<void>;
+  refund(paymentIntentId: string, options?: CallOptions): Promise<void>;
+  /** What the charge is now, refunds included. */
+  charge(id: string): Promise<ChargeFacts>;
   stopRenewal(subscriptionId: string): Promise<void>;
-  cancelNow(subscriptionId: string): Promise<void>;
+  cancelNow(subscriptionId: string, options?: CallOptions): Promise<void>;
   planSubscription(id: string): Promise<PlanSubscriptionFacts>;
   /** Changes the plan at once and charges the difference pro rata now; fails if it can't be paid. */
   updatePlanNow(id: string, items: PlanItems, metadata: Record<string, string>): Promise<void>;
@@ -181,13 +191,13 @@ export function invoiceFacts(invoice: Stripe.Invoice, payment: Stripe.InvoicePay
  * Ends a subscription now. One that has already ended, or is gone, counts as done; any
  * other failure is thrown, because the customer would go on being billed.
  */
-export async function cancelSubscription(stripe: Stripe, id: string): Promise<void> {
+export async function cancelSubscription(stripe: Stripe, id: string, options?: CallOptions): Promise<void> {
   try {
-    await stripe.subscriptions.cancel(id);
+    await stripe.subscriptions.cancel(id, {}, options);
   } catch (err) {
     if (!(err instanceof Stripe.errors.StripeInvalidRequestError)) throw err;
     if (err.code === "resource_missing") return;
-    if ((await stripe.subscriptions.retrieve(id)).status !== "canceled") throw err;
+    if ((await stripe.subscriptions.retrieve(id, {}, options)).status !== "canceled") throw err;
   }
 }
 
@@ -195,9 +205,9 @@ export async function cancelSubscription(stripe: Stripe, id: string): Promise<vo
  * Refunds a payment in full. One already refunded counts as done, so that an event that comes
  * again after a refund went through isn't refused for ever; any other failure is thrown.
  */
-export async function refundPayment(stripe: Stripe, paymentIntentId: string): Promise<void> {
+export async function refundPayment(stripe: Stripe, paymentIntentId: string, options?: CallOptions): Promise<void> {
   try {
-    await stripe.refunds.create({ payment_intent: paymentIntentId });
+    await stripe.refunds.create({ payment_intent: paymentIntentId }, options);
   } catch (err) {
     if (err instanceof Stripe.errors.StripeInvalidRequestError && err.code === "charge_already_refunded") return;
     throw err;
@@ -243,16 +253,20 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
       };
     },
 
-    refund: (paymentIntentId) => refundPayment(stripe, paymentIntentId),
+    refund: (paymentIntentId, options) => refundPayment(stripe, paymentIntentId, options),
+
+    async charge(id) {
+      return chargeFacts(await stripe.charges.retrieve(id));
+    },
 
     async stopRenewal(subscriptionId) {
       await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
     },
 
-    cancelNow: (subscriptionId) => cancelSubscription(stripe, subscriptionId),
+    cancelNow: (subscriptionId, options) => cancelSubscription(stripe, subscriptionId, options),
 
     async planSubscription(id) {
-      return planSubscriptionFacts(await stripe.subscriptions.retrieve(id, { expand: ["items.data.price.product", "customer"] }));
+      return planSubscriptionFacts(await stripe.subscriptions.retrieve(id, { expand: ["items.data.price.product", "customer"] }, UNDER_LOCK));
     },
 
     async updatePlanNow(id, items, metadata) {
@@ -307,7 +321,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
     },
 
     async planSchedule(scheduleId) {
-      const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId, { expand: ["phases.items.price.product"] });
+      const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId, { expand: ["phases.items.price.product"] }, UNDER_LOCK);
       if (schedule.status !== "active" && schedule.status !== "not_started") return null;
       const currentEnd = schedule.current_phase?.end_date;
       const next = schedule.phases.find((phase) => currentEnd !== undefined && phase.start_date >= currentEnd);

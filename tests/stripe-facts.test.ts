@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
 import Stripe from "stripe";
 
-import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, UNDER_LOCK, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -218,7 +218,33 @@ const priceData = (product: string, unit_amount: number, interval: string) =>
 test("a plan subscription is fetched with its products and customer", async () => {
   const { api, sent } = recorder();
   assert.equal((await api.planSubscription("sub_1")).extraSeats, 2);
-  assert.deepEqual(sent, [["subscriptions.retrieve", "sub_1", { expand: ["items.data.price.product", "customer"] }]]);
+  // Asked while a plan event holds its locks, so it gives up in time.
+  assert.deepEqual(sent, [["subscriptions.retrieve", "sub_1", { expand: ["items.data.price.product", "customer"] }, UNDER_LOCK]]);
+});
+
+test("the time limit under the locks fits well within the transaction's 20 seconds", () => {
+  assert.ok(UNDER_LOCK.timeout! * (UNDER_LOCK.maxNetworkRetries! + 1) < 15_000);
+});
+
+test("a charge is read with what has been refunded, and cancels and refunds can be given a time limit", async () => {
+  const sent: [string, ...unknown[]][] = [];
+  const note = (name: string, answer: () => unknown) => async (...args: unknown[]) => (sent.push([name, ...args]), answer());
+  const stripe = {
+    charges: { retrieve: note("charges.retrieve", () => ({ id: "ch_1", payment_intent: "pi_1", amount: 1199, amount_refunded: 500 })) },
+    subscriptions: { cancel: note("subscriptions.cancel", () => ({})) },
+    refunds: { create: note("refunds.create", () => ({})) },
+  } as unknown as Stripe;
+  const api = stripeAdapter(stripe, "whsec_x");
+  assert.deepEqual(await api.charge("ch_1"), { id: "ch_1", paymentIntentId: "pi_1", amountPence: 1199, refundedPence: 500 });
+  await api.cancelNow("sub_1", UNDER_LOCK);
+  await api.refund("pi_1", UNDER_LOCK);
+  await api.refund("pi_2");
+  assert.deepEqual(sent, [
+    ["charges.retrieve", "ch_1"],
+    ["subscriptions.cancel", "sub_1", {}, UNDER_LOCK],
+    ["refunds.create", { payment_intent: "pi_1" }, UNDER_LOCK],
+    ["refunds.create", { payment_intent: "pi_2" }, undefined],
+  ]);
 });
 
 test("a change now replaces both items' prices and charges the difference at once", async () => {
@@ -317,7 +343,7 @@ test("a pending change is read from the phase after the current one", async () =
   };
   const { api, sent } = recorder({ schedule: schedule([currentPhase, next]) });
   assert.deepEqual(await api.planSchedule("sub_sched_1"), { tier: "solo", interval: "month", extraSeats: 4, from: new Date(periodEnd * 1000) });
-  assert.deepEqual(sent, [["subscriptionSchedules.retrieve", "sub_sched_1", { expand: ["phases.items.price.product"] }]]);
+  assert.deepEqual(sent, [["subscriptionSchedules.retrieve", "sub_sched_1", { expand: ["phases.items.price.product"] }, UNDER_LOCK]]);
 
   assert.equal(await recorder({ schedule: schedule([currentPhase]) }).api.planSchedule("sub_sched_1"), null);
   assert.equal(await recorder({ schedule: schedule([currentPhase, next], { status: "released" }) }).api.planSchedule("sub_sched_1"), null);

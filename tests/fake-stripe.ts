@@ -15,6 +15,7 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     checkout: async () => "https://checkout.stripe.com/c/pay/cs_test_1",
     tax: async () => ({ taxPence: 200, ratePercent: 20 }),
     refund: async () => {},
+    charge: async (id) => ({ id, paymentIntentId: "pi_1", amountPence: 1199, refundedPence: 0 }),
     stopRenewal: async () => {},
     cancelNow: async () => {},
     planSubscription: async (id) => ({

@@ -85,7 +85,8 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
       taxPence: invoice.taxPence,
       country: invoice.country,
       currency: invoice.currency,
-      kind: invoice.kind,
+      // A licence is never changed in place, so it has no pro rata payments.
+      kind: invoice.kind === "change" ? "renewal" : invoice.kind,
     },
     skipDuplicates: true,
   });
@@ -93,6 +94,11 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
   if (invoice.refundedPence > 0) {
     const charge = { id: invoice.chargeId, paymentIntentId: invoice.paymentIntentId, refundedPence: invoice.refundedPence };
     await chargeRefunded(charge, api, send);
+  }
+  // One made while the row was being written found nothing either: the charge is read again now that it is there.
+  if (invoice.chargeId) {
+    const charge = await api.charge(invoice.chargeId);
+    if (charge.refundedPence > invoice.refundedPence) await chargeRefunded(charge, api, send);
   }
 }
 

@@ -355,3 +355,26 @@ test("issue() twice at once with one reference makes one licence and one key", a
     assert.equal(new Set(made.map((m) => m.id)).size, 1);
   }
 });
+
+test("a full refund made while its invoice was being recorded still revokes and cancels", async () => {
+  const api = fakeStripe({ charge: async (id) => ({ id, paymentIntentId: "pi_1", amountPence: 1199, refundedPence: 1199 }) });
+  await handleEvent(paid(), api, recorder().send);
+  assert.equal(await revokedNotices(), 1);
+  const p = await prisma.payment.findFirstOrThrow(), l = await licence();
+  assert.deepEqual([p.status, p.refundedPence, l.isRevoked, l.renewal], ["refunded", 1199, true, "ended"]);
+  assert.equal(api.calls.filter((c) => c === "cancelNow").length, 1);
+});
+
+test("a partial refund made while its invoice was being recorded is noted on the payment", async () => {
+  const api = fakeStripe({ charge: async (id) => ({ id, paymentIntentId: "pi_1", amountPence: 1199, refundedPence: 500 }) });
+  await handleEvent(paid(), api, recorder().send);
+  const p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([p.status, p.refundedPence, (await licence()).isRevoked], ["partly_refunded", 500, false]);
+  assert.ok(!api.calls.includes("cancelNow"));
+});
+
+test("a licence payment is new or a renewal, never a change", async () => {
+  const api = fakeStripe({ invoice: async (i) => invoiceFacts(i.id, { kind: "change" }) });
+  await handleEvent(paid(), api, recorder().send);
+  assert.equal((await prisma.payment.findFirstOrThrow()).kind, "renewal");
+});
