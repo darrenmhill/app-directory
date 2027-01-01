@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { apps, planApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 import type { SubscriptionAction, SubscriptionRow } from "@/lib/plans/admin";
@@ -95,14 +95,15 @@ export default function SubscriptionsPage() {
           <table className="w-full text-left text-sm text-gray-700">
             <thead className="border-b border-gray-100 text-xs text-gray-500">
               <tr>
-                {["App", "Organisation", "Email", "Tier", "Interval", "Seats", "Status", "Renews", "Pending change", "Unsent notices", "Actions"].map((title) => <th key={title} scope="col" className="px-3 py-3 font-medium">{title}</th>)}
+                {["App", "Organisation", "Email", "Tier", "Interval", "Seats", "Status", "Renews", "Pending change", "Unsent notices"].map((title) => <th key={title} scope="col" className="px-3 py-3 font-medium">{title}</th>)}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody>
               {list.rows.map((s) => {
                 const [word, colour] = statuses[s.status] ?? [s.status, "bg-gray-200 text-gray-700"];
                 return (
-                  <tr key={s.id} className="align-top">
+                  <Fragment key={s.id}>
+                  <tr className="border-t border-gray-100 align-top">
                     <td className="px-3 py-3">{apps[s.app]?.name ?? s.app}</td>
                     <td className="px-3 py-3 font-medium text-gray-900">
                       {s.account}
@@ -116,8 +117,10 @@ export default function SubscriptionsPage() {
                     <td className="whitespace-nowrap px-3 py-3">{renews(s)}</td>
                     <td className="px-3 py-3">{pending(s)}</td>
                     <td className="px-3 py-3 tabular-nums">{s.unsent}</td>
-                    <td className="px-3 py-3">
-                      <div className="flex min-w-44 flex-col items-start gap-2 whitespace-nowrap">
+                  </tr>
+                  <tr>
+                    <td colSpan={10} className="px-3 pb-4">
+                      <div className="flex flex-wrap gap-2">
                         {(s.status === "trialing" || s.status === "active" || s.status === "past_due") && (
                           <button disabled={busy} className={small} onClick={() => act(s, "cancel-at-period-end", "Sent to Stripe. The table updates when Stripe confirms it.", `Cancel ${s.email}’s subscription on ${day(s.currentPeriodEnd)}?${s.pendingFrom ? " The change that is waiting is dropped." : ""}`)}>Cancel at period end</button>
                         )}
@@ -129,6 +132,7 @@ export default function SubscriptionsPage() {
                       </div>
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
