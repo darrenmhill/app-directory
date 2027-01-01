@@ -1,3 +1,4 @@
+import { noteVersion } from "./versions";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { findApp, type AppInfo } from "@/lib/apps";
@@ -28,6 +29,7 @@ export async function check(q: Question, now = new Date()): Promise<Answer> {
 }
 
 async function checkTrial({ app, device, nonce, version = "" }: Question, now: Date): Promise<Answer> {
+  await noteVersion(app.slug, device, version, now);
   // The first start counts, whatever is deleted or reinstalled on the computer since.
   const trial = await prisma.trial.upsert({
     where: { app_device: { app: app.slug, device } },
@@ -51,6 +53,7 @@ async function checkKey({ app, device, nonce, version = "" }: Question, key: str
     if (licence.app !== app.slug) return { problem: "other-app" };
     if (licence.isRevoked) return { problem: "revoked" };
     if (licence.expiresAt <= now) return { problem: "expired", endedAt: seconds(licence.expiresAt) };
+    await noteVersion(app.slug, device, version, now, db);
     if (licence.activations.some((a) => a.device === device)) {
       await db.activation.update({ where: { licenceId_device: { licenceId: licence.id, device } }, data: { lastSeen: now, appVersion: version } });
     } else {

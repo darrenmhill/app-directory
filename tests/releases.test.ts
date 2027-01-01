@@ -161,13 +161,13 @@ test("only the admin can change the notes", async () => {
 
 test("the update answer has the newest published release's manifest, build and own notes", async () => {
   const older = await added(1), newer = await added(2), unpublished = await added(3);
-  assert.deepEqual(await offered(), { manifest: null, build: null, notes: null });
+  assert.deepEqual(await offered(), { manifest: null, build: null, notes: null, needsLicence: false });
   signIn();
   await patch(older, { customNotes: "Older" });
   await patch(unpublished, { customNotes: "Not out" });
   await patch(older, { isPublished: true });
   await patch(newer, { isPublished: true });
-  assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: null });
+  assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: null, needsLicence: false });
   await patch(newer, { customNotes: "A new mixer." });
-  assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: "A new mixer." });
+  assert.deepEqual(await offered(), { manifest: manifest(2, { version: "1.2.0" }), build: 2, notes: "A new mixer.", needsLicence: false });
 });

@@ -213,3 +213,14 @@ model Release {
 
   @@unique([app, build])
 }
+
+// Each version of an app a computer has had, as it says when it checks its trial or licence.
+model VersionSeen {
+  id      String   @id @default(cuid())
+  app     String
+  device  String
+  version String
+  at      DateTime @default(now())
+
+  @@index([app, device, at])
+}

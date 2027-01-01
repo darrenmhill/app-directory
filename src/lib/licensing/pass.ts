@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, sign, type KeyObject } from "crypto";
+import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "crypto";
 
 /**
  * What an app is told, signed so that nobody else can say it. The app holds only the
@@ -46,4 +46,16 @@ export function publicKey(key = signingKey()): string {
 export function seal(pass: Pass, key = signingKey()): string {
   const body = Buffer.from(JSON.stringify(pass)).toString("base64url");
   return `${body}.${sign(null, Buffer.from(body), key).toString("base64url")}`;
+}
+
+/** What was sealed here, or null. Whether it still counts is for the caller to judge. */
+export function unseal(text: string, key = signingKey()): Pass | null {
+  const [body, signature, ...rest] = text.split(".");
+  if (!body || !signature || rest.length) return null;
+  try {
+    if (!verify(null, Buffer.from(body), createPublicKey(key), Buffer.from(signature, "base64url"))) return null;
+    return JSON.parse(Buffer.from(body, "base64url").toString());
+  } catch {
+    return null;
+  }
 }

@@ -149,6 +149,7 @@ export default function LicencesPage() {
                   <span className="min-w-0 flex-1 basis-56"><span className="block truncate font-medium text-gray-900">{l.email}</span><span className="block truncate text-sm text-gray-500">{[l.name, apps[l.app]?.name ?? l.app].filter(Boolean).join(" · ")}</span></span>
                   <span className="text-sm tabular-nums text-gray-600">…{l.keyEnd}</span>
                   <span className="text-sm text-gray-600">{l.activations.length} of {l.maxDevices} Macs</span>
+                  {l.activations.length > 0 && <span className="text-sm text-gray-600">version {[...new Set(l.activations.map((a) => a.appVersion || "unknown"))].join(", ")}</span>}
                   <span className="text-sm text-gray-600">until {day(l.expiresAt)}</span>
                   <span className="text-sm text-gray-600">{renewalText(l)}</span>
                   <span className={`rounded-full px-3 py-1 text-xs font-medium ${colour}`}>{word}</span>
