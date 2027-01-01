@@ -21,8 +21,8 @@ function CopyLink({ url, children }: { url: string; children: string }) {
 function Terms({ partner }: { partner?: Partner }) {
   return (
     <>
-      <label className="text-sm text-gray-600">Name<input name="name" required maxLength={100} defaultValue={partner?.name} className={input} /></label>
-      {!partner && <label className="text-sm text-gray-600">Code<input name="code" required pattern="\s*[A-Za-z0-9\-]{3,30}\s*" title="3 to 30 letters, numbers or hyphens" placeholder="PODCAST10" autoCapitalize="characters" className={`${input} uppercase placeholder:text-gray-400`} /></label>}
+      <label className="text-sm text-gray-600">Partner name<input name="name" required maxLength={100} defaultValue={partner?.name} className={input} /></label>
+      {!partner && <label className="text-sm text-gray-600">Code that buyers use<input name="code" required pattern="\s*[A-Za-z0-9\-]{3,30}\s*" title="3 to 30 letters, numbers or hyphens" placeholder="PODCAST10" autoCapitalize="characters" className={`${input} uppercase placeholder:text-gray-400`} /></label>}
       <label className="text-sm text-gray-600">Off the buyer’s first payment<select name="discountPercent" defaultValue={partner?.discountPercent ?? 10} className={input}>{DISCOUNTS.map((d) => <option key={d} value={d}>{d ? `${d}%` : "Nothing"}</option>)}</select></label>
       <label className="text-sm text-gray-600">Partner’s share, in % before VAT<input name="sharePercent" type="number" min={1} max={80} required defaultValue={partner?.sharePercent ?? 20} className={input} /></label>
     </>
@@ -88,7 +88,7 @@ export default function PartnersPage() {
         <section key={p.id} className="rounded-xl bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <h2 className="text-lg font-bold text-gray-900">{p.name}</h2>
-            <code className="text-sm font-semibold text-gray-700">{p.code}</code>
+            <p className="text-sm text-gray-500">Code for buyers: <code className="rounded bg-gray-100 px-2 py-0.5 font-semibold text-gray-900">{p.code}</code></p>
             <p className="mr-auto text-sm text-gray-500">{p.discountPercent ? `${p.discountPercent}% off for the buyer` : "No discount"}, {p.sharePercent}% for the partner</p>
             {!p.isActive && <span className="rounded-full bg-gray-200 px-3 py-1 text-xs font-medium text-gray-700">Switched off</span>}
           </div>
