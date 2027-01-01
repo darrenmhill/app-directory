@@ -10,10 +10,15 @@ export interface Terms {
   maxDevices: number;
 }
 
-/** The apps that have a page, downloads and licences here, all by Inzite Ltd. Adding one: an entry here, a page in src/app/apps/<slug>. */
+/**
+ * The apps sold here, all by Inzite Ltd. A "licence" app has a page, downloads and licences: adding one
+ * takes an entry here and a page in src/app/apps/<slug>. A "plan" app is a web app with its own
+ * accounts, sold as plans (src/lib/plans); it has none of those, so its licence fields are empty.
+ */
 export interface AppInfo extends Terms {
   slug: string;
   name: string;
+  kind: "licence" | "plan";
   /** Where its pages are on this site. */
   path: string;
   /** Its own address, if it has one: everything then leads there. Add it to the Railway service first. */
@@ -31,6 +36,7 @@ export const apps: Record<string, AppInfo> = {
   inziteaudio: {
     slug: "inziteaudio",
     name: "InziteAudio",
+    kind: "licence",
     path: "/audio",
     // host: "audio.inzite.com",
     tagline: "Music on your Mac at 432 Hz, or without the singer",
@@ -42,6 +48,21 @@ export const apps: Record<string, AppInfo> = {
     maxDevices: 2,
     pricePence: 999,
     keyPrefix: "IA",
+  },
+  pecc: {
+    slug: "pecc",
+    name: "PE-CC",
+    kind: "plan",
+    path: "/pecc",
+    tagline: "Plans for PE-CC, a web app",
+    version: "",
+    isRegistered: false,
+    requires: "",
+    trialDays: 0,
+    licenceDays: 365,
+    maxDevices: 1,
+    pricePence: null,
+    keyPrefix: "",
   },
 };
 
@@ -58,6 +79,14 @@ export function length(days: number): string {
 
 export function findApp(slug: unknown): AppInfo | undefined {
   return typeof slug === "string" && Object.hasOwn(apps, slug) ? apps[slug] : undefined;
+}
+
+/** The apps that are sold as licences. Anything to do with pages, downloads or keys is only for these. */
+export const licenceApps = () => Object.values(apps).filter((a) => a.kind === "licence");
+
+export function findLicenceApp(slug: unknown): AppInfo | undefined {
+  const app = findApp(slug);
+  return app?.kind === "licence" ? app : undefined;
 }
 
 const SITE = "https://apps.inzite.com";

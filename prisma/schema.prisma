@@ -140,6 +140,9 @@ model Payment {
   currency              String
   // new or renewal
   kind                  String
+  // Set instead of licenceId for a payment of a plan
+  planSubscriptionId    String?
+  planSubscription      PlanSubscription? @relation(fields: [planSubscriptionId], references: [id], onDelete: SetNull)
   // paid, partly_refunded or refunded
   status                String   @default("paid")
   createdAt             DateTime @default(now())
@@ -212,4 +215,82 @@ model Release {
   createdAt   DateTime @default(now())
 
   @@unique([app, build])
+}
+
+// How one plan app (a web app with its own accounts, sold as plans) is sold.
+model PlanApp {
+  app               String   @id
+  // A plan with more users than this, or no most, is "Contact us"
+  selfServeMaxUsers Int      @default(5)
+  trialDays         Int      @default(0)
+  updatedAt         DateTime @updatedAt
+}
+
+// One tier of a plan app and what it costs, before VAT. A null price isn't offered.
+model Plan {
+  id                    String  @id @default(cuid())
+  app                   String
+  // The app's own name for the tier
+  tier                  String
+  name                  String
+  includedUsers         Int
+  // With extra users; null is unlimited
+  maxUsers              Int?
+  monthlyPence          Int?
+  yearlyPence           Int?
+  extraUserMonthlyPence Int?
+  extraUserYearlyPence  Int?
+  // A higher one is an upgrade
+  sortOrder             Int
+  isOnSale              Boolean @default(false)
+
+  @@unique([app, tier])
+}
+
+// An organisation's subscription to a plan. Only the Stripe webhook writes it.
+model PlanSubscription {
+  id                   String    @id @default(cuid())
+  app                  String
+  // The organisation's ID in the app
+  account              String
+  email                String
+  stripeCustomerId     String
+  stripeSubscriptionId String    @unique
+  tier                 String
+  // month or year
+  interval             String
+  extraSeats           Int       @default(0)
+  // trialing, active, cancelling, past_due or ended
+  status               String
+  currentPeriodEnd     DateTime
+  // A change that waits for the end of the period
+  pendingTier          String?
+  pendingInterval      String?
+  pendingExtraSeats    Int?
+  pendingFrom          DateTime?
+  lockedAt             DateTime?
+  // Rises with each change, so that the app can drop an older message
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  payments             Payment[]
+
+  @@index([app, account])
+}
+
+// A message to a plan app about a subscription, kept until the app has it.
+model PlanNotice {
+  id            String    @id @default(cuid())
+  app           String
+  account       String
+  version       Int
+  // The JSON that is signed and sent
+  body          String
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime
+  sentAt        DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([sentAt, nextAttemptAt])
 }

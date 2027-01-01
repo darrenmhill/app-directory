@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
-import { appOnHost, apps, appUrl, type AppInfo } from "@/lib/apps";
+import { appOnHost, appUrl, licenceApps, type AppInfo } from "@/lib/apps";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/site";
 
@@ -37,7 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "yearly",
       priority: 0.5,
     },
-    ...Object.values(apps).filter((a) => !a.host).flatMap(appPages),
+    ...licenceApps().filter((a) => !a.host).flatMap(appPages),
     ...countsharpPages(origin),
     ...realmquest2Pages(origin),
   ];

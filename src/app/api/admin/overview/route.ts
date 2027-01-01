@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { apps } from "@/lib/apps";
+import { licenceApps } from "@/lib/apps";
 import { verifyAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -10,7 +10,7 @@ export async function GET() {
   const now = new Date(), soon = new Date(now.getTime() + 30 * DAY), lately = new Date(now.getTime() - 30 * DAY);
   const active = { isRevoked: false, expiresAt: { gt: now } };
   const perApp = await Promise.all(
-    Object.values(apps).map(async ({ slug, name }) => {
+    licenceApps().map(async ({ slug, name }) => {
       const [licences, ending, trials, newTrials, open] = await Promise.all([
         prisma.licence.count({ where: { app: slug, ...active } }),
         prisma.licence.count({ where: { app: slug, isRevoked: false, expiresAt: { gt: now, lt: soon } } }),

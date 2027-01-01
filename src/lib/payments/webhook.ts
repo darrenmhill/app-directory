@@ -2,7 +2,7 @@
 // order and side by side, so each write is one that is safe to repeat: expiry and refunds
 // only move forward, an ended subscription stays ended, and no event restores a revoked licence.
 import type Stripe from "stripe";
-import { findApp } from "../apps";
+import { findLicenceApp } from "../apps";
 import { issue } from "../licensing";
 import { revoke } from "../licensing/notices";
 import { prisma } from "../prisma";
@@ -48,10 +48,10 @@ async function ensureLicence(sub: SubscriptionFacts & { app: string }, email: st
   return id;
 }
 
-/** The subscription, if it is for an app sold here. The Stripe account may sell other things. */
+/** The subscription, if it is for an app sold here as a licence. The Stripe account may sell other things. */
 async function ourSubscription(id: string, api: StripeApi) {
   const sub = await api.subscription(id);
-  const app = findApp(sub.app);
+  const app = findLicenceApp(sub.app);
   return app ? { ...sub, app: app.slug } : null;
 }
 

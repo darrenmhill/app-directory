@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apps } from "@/lib/apps";
+import { apps, licenceApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
 interface Activation { id: string; device: string; appVersion: string; firstSeen: string; lastSeen: string }
@@ -119,7 +119,7 @@ export default function LicencesPage() {
 
       {isAdding && (
         <form onSubmit={add} className="grid gap-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-3">
-          <label className="text-sm text-gray-600">App<select name="app" className={input}>{Object.values(apps).map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select></label>
+          <label className="text-sm text-gray-600">App<select name="app" className={input}>{licenceApps().map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select></label>
           <label className="text-sm text-gray-600">Email<input name="email" type="email" required className={input} /></label>
           <label className="text-sm text-gray-600">Name<input name="name" maxLength={120} className={input} /></label>
           <label className="text-sm text-gray-600">Days<input name="days" type="number" min={1} max={3660} defaultValue={365} required className={input} /></label>
@@ -133,7 +133,7 @@ export default function LicencesPage() {
         <input aria-label="Search licences" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by email, name or end of key" className={`${input} max-w-sm`} />
         <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
           <option value="">Every app</option>
-          {Object.values(apps).map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
+          {licenceApps().map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
         </select>
       </div>
 

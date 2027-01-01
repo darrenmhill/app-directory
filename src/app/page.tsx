@@ -1,4 +1,4 @@
-import { apps, appUrl } from "@/lib/apps";
+import { appUrl, licenceApps } from "@/lib/apps";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { after } from "next/server";
@@ -128,7 +128,7 @@ export default async function HomePage() {
         <section aria-labelledby="apps" className="mb-10">
           <h2 id="apps" className="text-lg font-bold mb-3">Apps</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {Object.values(apps).map((app) => (
+            {licenceApps().map((app) => (
               <Link key={app.slug} href={app.host ? appUrl(app) : app.path} className="flex items-center gap-4 rounded-xl bg-white p-5 shadow-sm hover:shadow-md transition-shadow">
                 <img src={`/apps/${app.slug}/icon.svg`} alt="" className="h-14 w-14" width="56" height="56" />
                 <span>

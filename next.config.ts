@@ -1,12 +1,12 @@
 import type { NextConfig } from "next";
-import { apps, routes } from "./src/lib/apps";
+import { licenceApps, routes } from "./src/lib/apps";
 
 const nextConfig: NextConfig = {
   output: "standalone",
   // Pictures are made at the size they are shown, so turn off the public /_next/image endpoint
   images: { unoptimized: true },
   serverExternalPackages: ["@prisma/client"],
-  redirects: async () => Object.values(apps).flatMap((app) => routes(app).redirects),
+  redirects: async () => licenceApps().flatMap((app) => routes(app).redirects),
   // App marketing sites are static files in public/<app>/; serve them at clean URLs
   async rewrites() {
     const sites = [
@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
       { source: "/realmquest2/support", destination: "/realmquest2/support.html" },
     ];
     // Before files, so that "/" of an app's own address is its page
-    return { beforeFiles: Object.values(apps).flatMap((app) => routes(app).rewrites), afterFiles: sites, fallback: [] };
+    return { beforeFiles: licenceApps().flatMap((app) => routes(app).rewrites), afterFiles: sites, fallback: [] };
   },
 };
 

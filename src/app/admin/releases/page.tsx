@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apps } from "@/lib/apps";
+import { apps, licenceApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
 interface Release { id: string; app: string; version: string; build: number; notes: string; customNotes: string; size: number; isPublished: boolean; downloads: number; createdAt: string }
@@ -87,7 +87,7 @@ export default function ReleasesPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-gray-900">Releases</h1>
       <form onSubmit={add} className="grid items-end gap-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-        <label className="text-sm text-gray-600">App<select name="app" className={input}>{Object.values(apps).map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select></label>
+        <label className="text-sm text-gray-600">App<select name="app" className={input}>{licenceApps().map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select></label>
         <label className="text-sm text-gray-600">Disk image (.dmg)<input name="disk" type="file" accept=".dmg" required className={input} /></label>
         <label className="text-sm text-gray-600">Update (.update)<input name="update" type="file" accept=".update" required className={input} /></label>
         <button disabled={isSending} className="rounded-lg bg-accent-dark px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{isSending ? "Uploading…" : "Upload"}</button>

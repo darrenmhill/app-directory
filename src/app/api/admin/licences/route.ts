@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { findApp } from "@/lib/apps";
+import { findLicenceApp } from "@/lib/apps";
 import { verifyAdmin } from "@/lib/auth";
 import { issue } from "@/lib/licensing";
 import { tidyKey } from "@/lib/licensing/keys";
 import { prisma } from "@/lib/prisma";
 
 const order = z.object({
-  app: z.string().refine((a) => !!findApp(a)),
+  app: z.string().refine((a) => !!findLicenceApp(a)),
   email: z.email().max(254),
   name: z.string().trim().max(120).default(""),
   days: z.number().int().min(1).max(3660).optional(),

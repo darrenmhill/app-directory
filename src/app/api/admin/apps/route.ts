@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { apps, findApp } from "@/lib/apps";
+import { findLicenceApp, licenceApps } from "@/lib/apps";
 import { setTerms, withTerms } from "@/lib/apps/terms";
 import { verifyAdmin } from "@/lib/auth";
 import { recurringFor } from "@/lib/payments/interval";
 
 const change = z.object({
-  app: z.string().refine((a) => !!findApp(a)),
+  app: z.string().refine((a) => !!findLicenceApp(a)),
   pricePence: z.number().int().min(0).max(1_000_000).nullable(),
   trialDays: z.number().int().min(1).max(365),
   licenceDays: z.number().int().min(1).max(3660),
@@ -15,7 +15,7 @@ const change = z.object({
 
 export async function GET() {
   if (!(await verifyAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return NextResponse.json(await Promise.all(Object.values(apps).map(withTerms)));
+  return NextResponse.json(await Promise.all(licenceApps().map(withTerms)));
 }
 
 export async function PUT(request: NextRequest) {

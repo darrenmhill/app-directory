@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { findApp } from "@/lib/apps";
+import { findLicenceApp } from "@/lib/apps";
 import { getClientKey } from "@/lib/client-ip";
 import { sendEmail } from "@/lib/mail";
 import { prisma } from "@/lib/prisma";
@@ -28,7 +28,7 @@ const no = (error: string, status: number) => NextResponse.json({ error }, { sta
 export async function POST(request: NextRequest) {
   const read = await readJson(request, 64 * 1024);
   if (!read.ok) return no("Invalid request", read.status);
-  const parsed = message.safeParse(read.body), app = findApp(parsed.data?.app);
+  const parsed = message.safeParse(read.body), app = findLicenceApp(parsed.data?.app);
   if (!parsed.success || !app) return no("Please check what you wrote and your email address.", 400);
   const { data } = parsed, { website, turnstileToken } = read.body as Record<string, unknown>;
   if (data.kind !== "feedback" && !data.email) return no("Please give an email address, so that we can answer.", 400);

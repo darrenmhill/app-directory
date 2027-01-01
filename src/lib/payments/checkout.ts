@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { appUrl, findApp, type AppInfo } from "../apps";
+import { appUrl, findLicenceApp, type AppInfo } from "../apps";
 import { withTerms } from "../apps/terms";
 import { getClientKey } from "../client-ip";
 import { hasLinkSecret } from "../licensing/key-link";
@@ -51,7 +51,7 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
   const body = await readCapped(request, MAX_BODY_BYTES);
   if (!body) return refuse(413);
 
-  const found = findApp(slug), app = found && (await withTerms(found));
+  const found = findLicenceApp(slug), app = found && (await withTerms(found));
   if (!app || !isSellable(app)) return refuse(404);
 
   const back = (problem: string) => seeOther(`${appUrl(app)}/buy?problem=${problem}`);

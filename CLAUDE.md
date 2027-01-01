@@ -94,7 +94,7 @@ npx prisma db push   # Push schema changes to database
 
 ## Apps, licences and support
 
-- `src/lib/apps/index.ts` lists the apps that are sold here. A new one: an entry there, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`.
+- `src/lib/apps/index.ts` lists the apps that are sold here. A new licence app: an entry there with `kind: "licence"`, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`. Web apps sold as plans are `kind: "plan"` (see Plans), so use `licenceApps()` / `findLicenceApp` wherever pages, downloads or keys are assumed
 - An app's pages are in `src/app/apps/<slug>` and are reached at its `path` (InziteAudio: `/audio`, `/audio/karaoke`, `/buy`, `/support`, `/download`). To move it to its own address later, add the domain to the same Railway service and set `host` in `src/lib/apps/index.ts`: everything then redirects there. The API stays at `apps.inzite.com/api`, which sold copies of the app call
 - Price, trial, licence length and number of computers: defaults in `src/lib/apps`, changed for each app at `/admin/apps`. Read them with `withTerms`
 - Releases: `scripts/release.sh` in the app's repo makes a `.dmg` and a `.update`; upload both at `/admin/releases` and publish. The key that signs updates never comes here
@@ -143,6 +143,20 @@ Apps are sold as auto-renewing subscriptions through Stripe-hosted Checkout with
 - [ ] Customer Portal: cancel at period end, card update, invoices. Put its login link in `STRIPE_PORTAL_LOGIN_URL`
 - [ ] Switch on upcoming-renewal emails and Smart Retries
 - [ ] Stripe Tax: activate, set the head-office address, add the UK VAT registration (and EU OSS if Inzite has one), set the default product tax code (the code sets none), and add the VAT number to invoices
+
+## Plans (web apps)
+
+A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisation subscribes to a tier, with included users and perhaps extra seats, monthly or yearly. It has no licence keys, activations or key emails, and no app pages, downloads or releases here. Spec: `docs/superpowers/specs/2027-01-01-saas-plans-design.md`.
+
+- `PlanApp`: per app, `selfServeMaxUsers` (default 5) and `trialDays` (default 0, no trial)
+- `Plan`: one tier: `includedUsers`, `maxUsers` (total; null = unlimited), monthly and yearly prices and prices per extra user in pence **before VAT** (null = not offered), `sortOrder`, `isOnSale`. It is self-service only if `maxUsers` is set and within `selfServeMaxUsers`; otherwise "Contact us"
+- `PlanSubscription`: one organisation's subscription (`account` is its ID in the app), with any change waiting for the period's end. Its payments are `Payment` rows with `planSubscriptionId`
+- `PlanNotice`: outbox of messages to the app about a subscription
+- `src/lib/plans/plans.ts`: settings, plans, prices and the live (not `ended`) subscription
+- Variables, one of each per plan app, `<SLUG>` in capitals (`PECC`):
+  - `PLAN_SECRET_<SLUG>`: the secret the app's server sends to the plan API (`Authorization: Bearer`)
+  - `PLAN_APP_ORIGIN_<SLUG>`: the app's origin, the only place Checkout may return to
+  - `PLAN_WEBHOOK_URL_<SLUG>`: where the app is told of changes
 
 ## Prisma Notes
 
