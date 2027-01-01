@@ -2,9 +2,10 @@
 // order and side by side, so each write is one that is safe to repeat: expiry and refunds
 // only move forward, an ended subscription stays ended, and no event restores a revoked licence.
 import type Stripe from "stripe";
-import { findLicenceApp } from "../apps";
+import { findApp, findLicenceApp } from "../apps";
 import { issue } from "../licensing";
 import { revoke } from "../licensing/notices";
+import { handlePlanEvent, planPayment } from "../plans/webhook";
 import { prisma } from "../prisma";
 import { RENEWAL_MARGIN_DAYS } from "./interval";
 import { deliverKey, type SendKey } from "./key-email";
@@ -121,8 +122,45 @@ async function chargeRefunded(charge: Refund, api: StripeApi, send: SendKey) {
   if (stripeSubscriptionId) await api.cancelNow(stripeSubscriptionId);
 }
 
+type Marks = { app: string | null; kind: string | null };
+const marksOf = (metadata: Stripe.Metadata | null | undefined): Marks => ({ app: metadata?.app ?? null, kind: metadata?.kind ?? null });
+
+/**
+ * The app and kind (licence or plan) the event is for, from the metadata this site put on the
+ * session and the subscription. Sessions made before kinds existed have none: they are licences.
+ */
+async function marks(event: Stripe.Event, api: StripeApi): Promise<Marks> {
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted":
+      return marksOf(event.data.object.metadata);
+    case "invoice.paid":
+    case "invoice.payment_failed": {
+      // The invoice keeps a copy of its subscription's metadata; without one, the subscription is asked.
+      const details = event.data.object.parent?.subscription_details;
+      if (details?.metadata?.app) return marksOf(details.metadata);
+      const subscriptionId = idOf(details?.subscription);
+      return subscriptionId ? { app: (await api.subscription(subscriptionId)).app, kind: null } : { app: null, kind: null };
+    }
+    case "charge.refunded":
+      // A refund is of a payment this site has recorded.
+      return (await planPayment(chargeFacts(event.data.object))) ? { app: null, kind: "plan" } : { app: null, kind: null };
+    default:
+      return { app: null, kind: null };
+  }
+}
+
 /** Throws when the work couldn't be done, so that Stripe sends the event again. */
 export async function handleEvent(event: Stripe.Event, api: StripeApi, send: SendKey): Promise<void> {
+  const { app, kind } = await marks(event, api);
+  const planApp = findApp(app)?.kind === "plan";
+  // The plan handlers check for themselves, with Stripe, that the subscription is a plan's.
+  if (kind === "plan" || (kind === null && planApp)) return handlePlanEvent(event, api);
+  if (planApp) {
+    console.warn(`Stripe ${event.type} for plan app ${app} is marked ${kind}, not plan: ignored`);
+    return;
+  }
   switch (event.type) {
     case "checkout.session.completed":
       return checkoutCompleted(event.data.object, api, send);

@@ -1,0 +1,352 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { after, beforeEach, test } from "node:test";
+import type Stripe from "stripe";
+
+import type { InvoiceFacts, PlanScheduleFacts, PlanSubscriptionFacts } from "../src/lib/payments/stripe";
+import { handleEvent } from "../src/lib/payments/webhook";
+import { planState } from "../src/lib/plans/state";
+import { prisma } from "../src/lib/prisma";
+import { fakeStripe } from "./fake-stripe";
+
+// These empty the tables, so never where real customers are.
+if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
+process.env.KEY_LINK_SECRET ??= randomBytes(32).toString("base64");
+process.env.LICENCE_PRIVATE_KEY ??= randomBytes(32).toString("base64");
+
+const plans = [
+  { app: "pecc", tier: "starter", name: "Starter", includedUsers: 1, maxUsers: 3, sortOrder: 1, isOnSale: true, monthlyPence: 1000, yearlyPence: 10000, extraUserMonthlyPence: 400, extraUserYearlyPence: 4000 },
+  { app: "pecc", tier: "team", name: "Team", includedUsers: 3, maxUsers: 5, sortOrder: 2, isOnSale: true, monthlyPence: 2000, yearlyPence: 20000, extraUserMonthlyPence: 500, extraUserYearlyPence: 5000 },
+];
+
+async function empty() {
+  await prisma.planNotice.deleteMany();
+  await prisma.payment.deleteMany();
+  await prisma.planSubscription.deleteMany();
+  await prisma.plan.deleteMany();
+  await prisma.licence.deleteMany();
+}
+beforeEach(async () => {
+  await empty();
+  await prisma.plan.createMany({ data: plans });
+});
+after(async () => {
+  await empty();
+  await prisma.$disconnect();
+});
+
+const y2028 = new Date("2028-01-01T00:00:00Z"), y2029 = new Date("2029-01-01T00:00:00Z");
+const meta = { app: "pecc", kind: "plan", account: "org_1", tier: "team" };
+
+const event = (type: string, object: object) => ({ type, data: { object } }) as unknown as Stripe.Event;
+const completed = (extra: object = {}) =>
+  event("checkout.session.completed", {
+    mode: "subscription", payment_status: "no_payment_required", subscription: "sub_p1", metadata: meta,
+    customer_details: { email: "session@example.com" }, ...extra,
+  });
+const updated = (id = "sub_p1", metadata: object = meta) => event("customer.subscription.updated", { id, metadata });
+const deleted = (id = "sub_p1") => event("customer.subscription.deleted", { id, metadata: meta });
+const invoiceEvent = (type: string, id = "in_p1", subscription = "sub_p1", metadata: object | undefined = meta) =>
+  event(type, { id, parent: { subscription_details: { subscription, metadata } } });
+const refunded = (amount_refunded: number) => event("charge.refunded", { id: "ch_p1", payment_intent: "pi_p1", amount: 2400, amount_refunded });
+
+const facts = (extra: Partial<PlanSubscriptionFacts> = {}): PlanSubscriptionFacts => ({
+  id: "sub_p1", customerId: "cus_p1", app: "pecc", kind: "plan", account: "org_1", email: "buyer@example.com",
+  status: "trialing", tier: "team", interval: "month", extraSeats: 0, periodEnd: y2028, scheduleId: null, ...extra,
+});
+const invoice = (id: string, extra: Partial<InvoiceFacts> = {}): InvoiceFacts => ({
+  id, subscriptionId: "sub_p1", paymentIntentId: "pi_p1", chargeId: "ch_p1", email: "invoice@example.com",
+  amountPence: 2400, taxPence: 400, country: "GB", currency: "gbp", kind: "new", periodEnd: y2028, refundedPence: 0, ...extra,
+});
+
+/** Stripe whose plan subscriptions are as `now` says, changed by the test as it goes. */
+function stripe(now: Record<string, Partial<PlanSubscriptionFacts>> = { sub_p1: {} }, more: Parameters<typeof fakeStripe>[0] = {}) {
+  const cancelled: string[] = [], refundedIntents: string[] = [];
+  const api = fakeStripe({
+    planSubscription: async (id) => facts({ id, ...now[id] }),
+    invoice: async (i) => invoice(i.id),
+    cancelNow: async (id) => void cancelled.push(id),
+    refund: async (pi) => void refundedIntents.push(pi),
+    ...more,
+  });
+  return { api, now, cancelled, refundedIntents };
+}
+const send = async () => {};
+const handle = (e: Stripe.Event, api: ReturnType<typeof fakeStripe>) => handleEvent(e, api, send);
+
+const rows = () => prisma.planSubscription.findMany({ orderBy: { createdAt: "asc" } });
+const notices = async () => (await prisma.planNotice.findMany({ orderBy: [{ version: "asc" }, { createdAt: "asc" }] })).map((n) => ({ ...n, state: JSON.parse(n.body) }));
+
+test("a trial checkout makes one trialing subscription and one notice, and no licence", async () => {
+  const { api } = stripe();
+  await handle(completed(), api);
+  const [sub, ...others] = await rows();
+  assert.equal(others.length, 0);
+  assert.deepEqual(
+    [sub.app, sub.account, sub.email, sub.stripeCustomerId, sub.stripeSubscriptionId, sub.tier, sub.interval, sub.extraSeats, sub.status, sub.currentPeriodEnd, sub.version],
+    ["pecc", "org_1", "buyer@example.com", "cus_p1", "sub_p1", "team", "month", 0, "trialing", y2028, 1],
+  );
+  assert.deepEqual([sub.pendingTier, sub.pendingInterval, sub.pendingExtraSeats, sub.pendingFrom], [null, null, null, null]);
+  const [notice, ...more] = await notices();
+  assert.equal(more.length, 0);
+  assert.deepEqual([notice.app, notice.account, notice.version, notice.sentAt, notice.attempts], ["pecc", "org_1", 1, null, 0]);
+  assert.ok(Math.abs(notice.nextAttemptAt.getTime() - Date.now()) < 60_000);
+  const { issued, ...state } = notice.state;
+  assert.ok(Math.abs(issued - Date.now() / 1000) < 60);
+  assert.deepEqual(state, {
+    app: "pecc", account: "org_1", tier: "team", interval: "month", seats: 3, status: "trialing", currentPeriodEnd: y2028.getTime() / 1000,
+    pendingTier: null, pendingInterval: null, pendingSeats: null, pendingFrom: null, version: 1,
+  });
+  assert.equal(await prisma.licence.count(), 0);
+});
+
+test("the email comes from the checkout when the customer has none", async () => {
+  await handle(completed(), stripe({ sub_p1: { email: "" } }).api);
+  assert.equal((await rows())[0].email, "session@example.com");
+});
+
+test("an unpaid or one-off checkout does nothing", async () => {
+  const { api } = stripe();
+  for (const e of [completed({ payment_status: "unpaid" }), completed({ mode: "payment" }), completed({ subscription: null })]) await handle(e, api);
+  assert.deepEqual([(await rows()).length, await prisma.planNotice.count()], [0, 0]);
+});
+
+test("the same event twice: one subscription, one notice", async () => {
+  const { api } = stripe();
+  await handle(completed(), api);
+  await handle(completed(), api);
+  assert.equal((await rows()).length, 1);
+  assert.deepEqual((await notices()).map((n) => n.version), [1]);
+});
+
+test("updated before completed: one subscription, one notice", async () => {
+  const { api } = stripe();
+  await handle(updated(), api);
+  await handle(completed(), api);
+  await handle(invoiceEvent("invoice.paid"), stripe({ sub_p1: {} }, { invoice: async (i) => invoice(i.id, { amountPence: 0 }) }).api);
+  assert.equal((await rows()).length, 1);
+  assert.equal(await prisma.planNotice.count(), 1);
+});
+
+test("events side by side: one subscription, one notice, one payment", async () => {
+  for (let i = 0; i < 5; i++) {
+    await prisma.planNotice.deleteMany();
+    await prisma.payment.deleteMany();
+    await prisma.planSubscription.deleteMany();
+    const { api } = stripe({ sub_p1: { status: "active" } });
+    await Promise.all([completed(), invoiceEvent("invoice.paid"), updated(), completed(), invoiceEvent("invoice.paid")].map((e) => handle(e, api)));
+    assert.deepEqual([(await rows()).length, await prisma.planNotice.count(), await prisma.payment.count()], [1, 1, 1]);
+  }
+});
+
+test("more seats: the version rises once and the notice has the new seats", async () => {
+  const { api, now } = stripe();
+  await handle(completed(), api);
+  now.sub_p1 = { status: "active", extraSeats: 2 };
+  await handle(updated(), api);
+  await handle(updated(), api);
+  const sub = (await rows())[0];
+  assert.deepEqual([sub.extraSeats, sub.status, sub.version], [2, "active", 2]);
+  assert.deepEqual((await notices()).map((n) => [n.version, n.state.version, n.state.seats, n.state.status]), [[1, 1, 3, "trialing"], [2, 2, 5, "active"]]);
+});
+
+test("a waiting change is read from the schedule, and cleared when there is none", async () => {
+  const from = y2028;
+  const next: PlanScheduleFacts = { tier: "starter", interval: "month", extraSeats: 1, from };
+  const asked: string[] = [];
+  const { api, now } = stripe({ sub_p1: { status: "active", extraSeats: 2, scheduleId: "sub_sched_1" } }, {
+    planSchedule: async (id) => (asked.push(id), next),
+  });
+  await handle(completed(), api);
+  assert.deepEqual(asked, ["sub_sched_1"]);
+  let sub = (await rows())[0];
+  assert.deepEqual([sub.pendingTier, sub.pendingInterval, sub.pendingExtraSeats, sub.pendingFrom], ["starter", null, 1, from]);
+  let state = (await notices()).at(-1)!.state;
+  assert.deepEqual([state.seats, state.pendingTier, state.pendingInterval, state.pendingSeats, state.pendingFrom], [5, "starter", null, 2, from.getTime() / 1000]);
+
+  // Fewer seats only, same tier and interval: only the seats are waiting.
+  next.tier = "team";
+  await handle(updated(), api);
+  sub = (await rows())[0];
+  assert.deepEqual([sub.pendingTier, sub.pendingInterval, sub.pendingExtraSeats, sub.version], [null, null, 1, 2]);
+  state = (await notices()).at(-1)!.state;
+  assert.deepEqual([state.pendingTier, state.pendingSeats, state.pendingFrom], [null, 4, from.getTime() / 1000]);
+
+  // Year to month at the end of the period.
+  now.sub_p1 = { status: "active", interval: "year", scheduleId: "sub_sched_1" };
+  Object.assign(next, { interval: "month", extraSeats: 0 });
+  await handle(updated(), api);
+  state = (await notices()).at(-1)!.state;
+  assert.deepEqual([state.interval, state.pendingInterval, state.pendingSeats, state.pendingTier], ["year", "month", null, null]);
+
+  now.sub_p1 = { status: "active", interval: "year", scheduleId: null };
+  await handle(updated(), api);
+  sub = (await rows())[0];
+  assert.deepEqual([sub.pendingTier, sub.pendingInterval, sub.pendingExtraSeats, sub.pendingFrom, sub.version], [null, null, null, null, 4]);
+  assert.equal(asked.length, 3);
+});
+
+test("a schedule with nothing different waiting is no change", async () => {
+  const { api } = stripe({ sub_p1: { scheduleId: "sub_sched_1" } }, {
+    planSchedule: async () => ({ tier: "team", interval: "month", extraSeats: 0, from: y2028 }),
+  });
+  await handle(completed(), api);
+  const sub = (await rows())[0];
+  assert.deepEqual([sub.pendingTier, sub.pendingInterval, sub.pendingExtraSeats, sub.pendingFrom], [null, null, null, null]);
+});
+
+test("a paid invoice is one payment for the plan; a trial's 0 pence invoice is none", async () => {
+  const free = stripe({ sub_p1: {} }, { invoice: async (i) => invoice(i.id, { amountPence: 0, taxPence: 0 }) }).api;
+  await handle(invoiceEvent("invoice.paid", "in_trial"), free);
+  assert.equal(await prisma.payment.count(), 0);
+  assert.equal((await rows())[0].status, "trialing");
+
+  const { api, now } = stripe();
+  now.sub_p1 = { status: "active", periodEnd: y2029 };
+  await handle(invoiceEvent("invoice.paid", "in_p1"), api);
+  await handle(invoiceEvent("invoice.paid", "in_p1"), api);
+  const sub = (await rows())[0];
+  assert.deepEqual([sub.status, sub.currentPeriodEnd], ["active", y2029]);
+  const p = await prisma.payment.findUniqueOrThrow({ where: { stripeInvoiceId: "in_p1" } });
+  assert.deepEqual(
+    [p.app, p.planSubscriptionId, p.licenceId, p.stripePaymentIntentId, p.stripeChargeId, p.email, p.amountPence, p.taxPence, p.kind, p.status],
+    ["pecc", sub.id, null, "pi_p1", "ch_p1", "buyer@example.com", 2400, 400, "new", "paid"],
+  );
+  assert.equal(await prisma.payment.count(), 1);
+  assert.equal(await prisma.licence.count(), 0);
+});
+
+test("a failed payment makes it past due", async () => {
+  const { api, now } = stripe({ sub_p1: { status: "active" } });
+  await handle(completed(), api);
+  now.sub_p1 = { status: "past_due" };
+  await handle(invoiceEvent("invoice.payment_failed"), api);
+  assert.equal((await rows())[0].status, "past_due");
+  assert.deepEqual((await notices()).map((n) => n.state.status), ["active", "past_due"]);
+});
+
+test("deleted ends it with a notice, and ended stays ended", async () => {
+  const { api } = stripe({ sub_p1: { status: "active" } });
+  await handle(completed(), api);
+  // Stripe may still answer with the state from before.
+  await handle(deleted(), api);
+  await handle(updated(), api);
+  await handle(invoiceEvent("invoice.paid", "in_late"), api);
+  const sub = (await rows())[0];
+  assert.deepEqual([sub.status, sub.version], ["ended", 2]);
+  assert.deepEqual((await notices()).map((n) => n.state.status), ["active", "ended"]);
+});
+
+test("a refund of a plan payment is recorded, and does not cancel the plan", async () => {
+  const { api, cancelled } = stripe({ sub_p1: { status: "active" } });
+  await handle(invoiceEvent("invoice.paid"), api);
+  await handle(refunded(1000), api);
+  let p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([p.status, p.refundedPence], ["partly_refunded", 1000]);
+  await handle(refunded(2400), api);
+  await handle(refunded(1000), api);
+  p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([p.status, p.refundedPence], ["refunded", 2400]);
+  assert.deepEqual([cancelled, (await rows())[0].status, await prisma.planNotice.count()], [[], "active", 1]);
+});
+
+test("a refund that arrives before its plan invoice is applied with the payment", async () => {
+  const { api, cancelled } = stripe({ sub_p1: { status: "active" } }, { invoice: async (i) => invoice(i.id, { refundedPence: 2400 }) });
+  await handle(refunded(2400), api);
+  await handle(invoiceEvent("invoice.paid"), api);
+  const p = await prisma.payment.findFirstOrThrow();
+  assert.deepEqual([p.status, p.refundedPence, cancelled], ["refunded", 2400, []]);
+});
+
+test("a second subscription for the same organisation is cancelled and refunded, and never stored", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const { api, now, cancelled, refundedIntents } = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "active", tier: "starter" } }, {
+    invoice: async (i) => invoice(i.id, { subscriptionId: i.id === "in_p2" ? "sub_p2" : "sub_p1", paymentIntentId: i.id === "in_p2" ? "pi_p2" : "pi_p1" }),
+  });
+  await handle(completed({ payment_status: "paid" }), api);
+  await handle(completed({ payment_status: "paid", subscription: "sub_p2" }), api);
+  assert.deepEqual(cancelled, ["sub_p2"]);
+  await handle(invoiceEvent("invoice.paid", "in_p2", "sub_p2"), api);
+  assert.deepEqual(refundedIntents, ["pi_p2"]);
+  // Once refunded, a repeat asks for no second refund.
+  now.sub_p2 = { status: "ended", tier: "starter" };
+  const again = stripe(now, { invoice: async (i) => invoice(i.id, { subscriptionId: "sub_p2", paymentIntentId: "pi_p2", refundedPence: 2400 }) });
+  await handle(invoiceEvent("invoice.paid", "in_p2", "sub_p2"), again.api);
+  await handle(deleted("sub_p2"), again.api);
+  assert.deepEqual([again.refundedIntents, again.cancelled], [[], []]);
+
+  const subs = await rows();
+  assert.deepEqual(subs.map((s) => [s.stripeSubscriptionId, s.status, s.tier]), [["sub_p1", "active", "team"]]);
+  assert.deepEqual((await notices()).map((n) => n.state.tier), ["team"]);
+  assert.equal(await prisma.payment.count(), 0);
+  assert.ok(warn.mock.calls.some((c) => c.arguments.join(" ").includes("sub_p2")));
+});
+
+test("a trial second subscription is cancelled with nothing to refund", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { api, cancelled, refundedIntents } = stripe({ sub_p1: {}, sub_p2: {} });
+  await handle(completed(), api);
+  await handle(updated("sub_p2"), api);
+  assert.deepEqual([cancelled, refundedIntents, (await rows()).length], [["sub_p2"], [], 1]);
+});
+
+test("subscribing again after the end: a new subscription whose versions follow the old one's", async () => {
+  const { api, now } = stripe({ sub_p1: { status: "active" }, sub_p2: { status: "active" } });
+  await handle(completed(), api);
+  now.sub_p1 = { status: "cancelling" };
+  await handle(updated(), api);
+  await handle(deleted(), api);
+  await handle(completed({ subscription: "sub_p2" }), api);
+  // A late event for the old one tells the app nothing.
+  now.sub_p1 = { status: "ended", email: "" };
+  await handle(deleted(), stripe(now).api);
+  const subs = await rows();
+  assert.deepEqual(subs.map((s) => [s.stripeSubscriptionId, s.status, s.version]), [["sub_p1", "ended", 3], ["sub_p2", "active", 4]]);
+  assert.deepEqual((await notices()).map((n) => [n.version, n.state.status]), [[1, "active"], [2, "cancelling"], [3, "ended"], [4, "active"]]);
+});
+
+test("an invoice without the subscription's details is routed by the subscription", async () => {
+  const { api } = stripe({ sub_p1: { status: "active" } }, {
+    subscription: async (id) => ({ id, customerId: "cus_p1", app: "pecc", email: "", renewal: "active", periodEnd: y2028 }),
+  });
+  await handle(invoiceEvent("invoice.paid", "in_p1", "sub_p1", undefined), api);
+  assert.deepEqual([(await rows()).length, await prisma.payment.count(), await prisma.licence.count()], [1, 1, 0]);
+});
+
+test("a plan app's event not marked as a plan, or a plan event for a licence app, is ignored", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const licenceKind = { ...meta, kind: "licence" };
+  const { api } = stripe({ sub_p1: { kind: "licence" } });
+  for (const e of [completed({ metadata: licenceKind }), updated("sub_p1", licenceKind), invoiceEvent("invoice.paid", "in_p1", "sub_p1", licenceKind)]) await handle(e, api);
+  const audio = stripe({ sub_p1: { app: "inziteaudio" } }).api;
+  for (const e of [completed({ metadata: { ...meta, app: "inziteaudio" } }), updated("sub_p1", { ...meta, app: "inziteaudio" })]) await handle(e, audio);
+  assert.deepEqual([(await rows()).length, await prisma.licence.count(), await prisma.payment.count(), await prisma.planNotice.count()], [0, 0, 0, 0]);
+});
+
+test("a plan subscription with no organisation is ignored", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  await handle(completed(), stripe({ sub_p1: { account: null } }).api);
+  assert.equal((await rows()).length, 0);
+});
+
+test("a Stripe or database failure is passed on, so that Stripe tries again", async () => {
+  const down = stripe({}, { planSubscription: async () => { throw new Error("Stripe can't be reached"); } }).api;
+  await assert.rejects(handle(completed(), down), /can't be reached/);
+  const bad = stripe({ sub_p1: { periodEnd: new Date(NaN) } }).api;
+  await assert.rejects(handle(completed(), bad));
+  assert.deepEqual([(await rows()).length, await prisma.planNotice.count()], [0, 0]);
+});
+
+test("the state counts included users and extra seats, in seconds", () => {
+  const sub = {
+    app: "pecc", account: "org_1", tier: "team", interval: "year", extraSeats: 1, status: "active", currentPeriodEnd: y2028,
+    pendingTier: "starter", pendingInterval: null, pendingExtraSeats: null, pendingFrom: y2028, version: 7,
+  } as Parameters<typeof planState>[0];
+  const [starter, team] = plans as Parameters<typeof planState>[1][];
+  const { issued, ...state } = planState(sub, team, starter);
+  assert.equal(typeof issued, "number");
+  assert.deepEqual(state, {
+    app: "pecc", account: "org_1", tier: "team", interval: "year", seats: 4, status: "active", currentPeriodEnd: y2028.getTime() / 1000,
+    pendingTier: "starter", pendingInterval: null, pendingSeats: 2, pendingFrom: y2028.getTime() / 1000, version: 7,
+  });
+});
