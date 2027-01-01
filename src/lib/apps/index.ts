@@ -30,6 +30,8 @@ export interface AppInfo extends Terms {
   isRegistered: boolean;
   /** The start of its licence keys. */
   keyPrefix: string;
+  /** Plan apps: what the app itself stores about people, as plain sentences for its privacy policy. */
+  privacyAppData?: string[];
 }
 
 export const apps: Record<string, AppInfo> = {
@@ -63,6 +65,16 @@ export const apps: Record<string, AppInfo> = {
     maxDevices: 1,
     pricePence: null,
     keyPrefix: "",
+    privacyAppData: [
+      "For each member: name, email address, password (kept only in scrambled form), role in the organisation, when they last signed in and how they arranged their dashboard.",
+      "For sign-ins: the IP address and browser of each session, and counts of failed attempts by IP address or email address.",
+      "For invitations, password resets and access tokens: the email address invited, who invited them, each token’s name and when it was last used. The secret parts are kept only in scrambled form.",
+      "About the companies your organisation researches, and the people at them: names of founders, chief executives and directors, with roles, ages or years of birth and time in post (some from the Companies House register), and research about them, such as background, ownership and the sources used.",
+      "What your organisation puts in or has drafted: contacts (name, role, email address, phone number, LinkedIn and notes), records of calls, emails and meetings, notes, advisers (name, firm, region, email address, phone number and notes), letters, search settings and any access keys for other services, which are encrypted.",
+      "A history of changes: who did what and when, earlier versions of company records, and logs of the research runs and of what they cost.",
+      "If you ask for access to the demo: your name, company name, email address, anything else you write, and your IP address and browser.",
+      "PE-CC uses AI models to research companies and to draft letters.",
+    ],
   },
 };
 
@@ -104,6 +116,9 @@ export function appOnHost(host: string | null, among = Object.values(apps)): App
   const name = host?.toLowerCase().split(":")[0];
   return name ? among.find((a) => a.host === name) : undefined;
 }
+
+/** Where the terms or privacy policy for every app are, as seen from the app's pages: on its own address, "/terms" is the app's. */
+export const generalPage = (app: AppInfo, page: "/terms" | "/privacy") => (app.host ? SITE + page : page);
 
 /** Where its first page is, for links from elsewhere. */
 export const appUrl = (app: AppInfo) => (app.host ? `https://${app.host}` : `${SITE}${app.path}`);

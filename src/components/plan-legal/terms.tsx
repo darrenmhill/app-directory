@@ -1,10 +1,9 @@
 /* eslint-disable react/jsx-key -- the sections never change places */
 import Link from "next/link";
 import type { Plan } from "@/generated/prisma/client";
-import { COMPANY } from "@/app/apps/inziteaudio/legal-page";
-import { priceText, type AppInfo } from "@/lib/apps";
+import { SiteLegalPage } from "@/components/legal-page";
+import { generalPage, priceText, type AppInfo } from "@/lib/apps";
 import { isSelfService, priceFor } from "@/lib/plans/plans";
-import { PlanLegalPage } from "./page";
 
 const users = (n: number) => `${n} ${n === 1 ? "user" : "users"}`;
 
@@ -28,9 +27,9 @@ export function PlanTerms({ app, plans, settings }: { app: AppInfo; plans: Plan[
     ? [["Free trial", <p>A first subscription starts with a free trial of {trialDays} {trialDays === 1 ? "day" : "days"}. We take your card at the start and charge it when the trial ends, unless you cancel before then. Cancel during the trial and you pay nothing. The trial is given once for each organisation.</p>]]
     : [];
   return (
-    <PlanLegalPage
+    <SiteLegalPage
       title={`${app.name} terms of use`}
-      intro={`These terms are between you and ${COMPANY}. By ticking the box to accept them, you agree to them.`}
+      intro={<>These terms add to <Link href={generalPage(app, "/terms")}>Inzite’s general terms</Link>, and where they differ, these win for {app.name}. By ticking the box to accept them, you agree to both.</>}
       sections={[
         ["Who subscribes", <p>{app.name} is a web app, and it is sold as a subscription for an organisation, which can be one person. If you subscribe or make changes for an organisation, you confirm that you may accept these terms for it. “You” means that organisation.</p>],
         ["Plans and prices", <><p>Each plan includes a number of users. Some plans let you add more, at a price for each extra user. The plans on sale now are:</p><ul>{plans.map((plan) => <li key={plan.id}>{planLine(plan, selfServeMaxUsers)}</li>)}</ul><p>Prices are before VAT. VAT is added for your country where it applies, and shown before you pay.</p></>],

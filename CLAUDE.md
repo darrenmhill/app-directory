@@ -57,6 +57,7 @@ npx prisma db push   # Push schema changes to database
 |-------|---------|
 | `/` | Public project grid (server component) |
 | `/contact` | Contact form |
+| `/terms`, `/privacy` | General terms and privacy policy, for the site and every app |
 | `/admin` | Project management table |
 | `/admin/messages` | Messages from the contact form |
 | `/admin/projects/[id]` | Edit project details + add a screenshot |
@@ -191,6 +192,14 @@ A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisat
   - For each organisation only its highest unsent `version` is sent. Older unsent ones are marked sent with `lastError: "superseded by version N"` (no new column: the app drops older versions anyway, and the newest holds everything)
   - The POST: the stored body with `issued` set to the time it is sent (everything else as stored, so the app, which refuses `issued` older than 3 days and 1 hour, never refuses a notice that waited), `Content-Type: application/json` and `X-Inzite-Signature: <base64url Ed25519 signature of the exact body>` (`signState`, the same text and signature as the `plan` read), `redirect: "error"`, 10 s timeout
   - A 2xx answer marks it sent. Anything else, or no answer: `attempts` + 1, `lastError` (`HTTP 500`, or the error), tried again after 1 minute, doubling with each attempt, at most 1 hour. A notice first written more than 3 days ago is not sent again and is marked `lastError: "gave up"` (logged); a newer one for the organisation is still sent, and the app can read the state
+
+## Terms and privacy
+
+- General pages: `src/app/terms` and `src/app/privacy` hold what is true for every app and the site: who Inzite is (`COMPANY` in `src/lib/company.ts`), contact, liability, law, changes, payments and Stripe, messages, the website, who else sees it, rights
+- App pages hold **only app-specific text** (InziteAudio: `src/app/apps/inziteaudio/{terms,privacy}`; plan apps: `src/components/plan-legal`). Each opens by saying it adds to the general page, linking it (`generalPage`, absolute for an app with its own `host`), and wins where they differ. Never copy a general clause into an app page
+- What a plan app itself stores about people is `privacyAppData` on its entry in `src/lib/apps`, shown on its privacy policy when set. Write it from the app's database schema
+- Dates shown: `TERMS_DATE` (`src/lib/apps/legal.ts`) for InziteAudio, `CHANGED` in `src/components/legal-page.tsx` for the general and plan pages. A change to the general terms changes `TERMS_DATE` too, so downloaders accept them again
+- The texts are drafts for the owner's lawyer
 
 ## Prisma Notes
 

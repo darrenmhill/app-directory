@@ -38,6 +38,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "yearly",
       priority: 0.5,
     },
+    ...["/terms", "/privacy"].map((page) => ({ url: origin + page, changeFrequency: "yearly" as const, priority: 0.3 })),
     ...licenceApps().filter((a) => !a.host).flatMap(appPages),
     // Empty if the database is unavailable, like the date above
     ...(await planPages().catch(() => [])),

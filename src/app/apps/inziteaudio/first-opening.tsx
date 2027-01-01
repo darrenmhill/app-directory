@@ -1,4 +1,5 @@
 "use client";
+import { apps, generalPage } from "@/lib/apps";
 import { useRef, useState } from "react";
 
 const Icon = ({ className }: { className: string }) => (
@@ -91,7 +92,7 @@ export function DownloadLink({ base, download, showsSteps, className, children }
             </>
           ) : (
             <>
-              <p className="mt-3 leading-relaxed">Please read and accept the {terms("terms", "terms of use")}. The {terms("privacy", "privacy policy")} says what we do with your information. In short:</p>
+              <p className="mt-3 leading-relaxed">Please read and accept the {terms("terms", "terms of use")}. These add to <a href={generalPage(apps.inziteaudio, "/terms")} target="_blank" className="font-semibold text-(--ia-accent) underline underline-offset-2">Inzite’s general terms</a>, which you accept too. The {terms("privacy", "privacy policy")} says what we do with your information. In short:</p>
               <ul className="mt-4 list-disc space-y-1.5 pl-5 leading-relaxed text-(--ia-soft)">
                 <li>It is free to try, then needs a licence.</li>
                 <li>Only use it with music you are allowed to use.</li>

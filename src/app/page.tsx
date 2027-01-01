@@ -176,6 +176,8 @@ export default async function HomePage() {
           >
             inzite.com
           </a>
+          <Link href="/terms" className="hover:text-accent transition-colors">Terms</Link>
+          <Link href="/privacy" className="hover:text-accent transition-colors">Privacy</Link>
         </div>
       </footer>
     </>

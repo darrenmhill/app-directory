@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { after, beforeEach, mock, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import nextConfig from "../next.config";
+import AudioPrivacyPage from "../src/app/apps/inziteaudio/privacy/page";
+import AudioTermsPage from "../src/app/apps/inziteaudio/terms/page";
 import PrivacyPage from "../src/app/plans/[slug]/privacy/page";
 import TermsPage from "../src/app/plans/[slug]/terms/page";
+import GeneralPrivacyPage from "../src/app/privacy/page";
+import sitemap from "../src/app/sitemap";
+import GeneralTermsPage from "../src/app/terms/page";
 import { apps, routes } from "../src/lib/apps";
 import { downloadLink, hasAccepted, TERMS_DATE } from "../src/lib/apps/legal";
 import { planPages, publishedPlanApps } from "../src/lib/plans/legal";
@@ -12,6 +17,10 @@ import { prisma } from "../src/lib/prisma";
 
 // These empty the tables, so never where real customers are.
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
+
+// The InziteAudio pages and the sitemap ask which address they are on
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+mock.method(require("next/headers"), "headers", async () => new Headers({ host: "apps.inzite.com" }));
 
 beforeEach(async () => {
   await prisma.plan.deleteMany();
@@ -66,7 +75,6 @@ test("neither page is there until a plan is on sale", async () => {
 
 test("with a plan on sale both pages and their sitemap entries are there", async () => {
   await team();
-  for (const page of [TermsPage, PrivacyPage]) assert.match(await read(page), /Inzite Ltd, a company registered in England and Wales \(number 09266996\)/);
   assert.deepEqual((await publishedPlanApps()).map((a) => a.slug), ["pecc"]);
   const urls = await sitemapUrls();
   for (const page of ["terms", "privacy"]) assert.ok(urls.includes(`https://apps.inzite.com/pecc/${page}`), page);
@@ -117,7 +125,7 @@ test("the terms speak of a trial only when there is one", async () => {
 test("the privacy policy names Stripe, what the app sends and the deletion after a lock", async () => {
   await team();
   const text = await read(PrivacyPage);
-  for (const words of ["Stripe", "payment processor", "organisation’s ID", "email address", "90 days"]) assert.ok(text.includes(words), words);
+  for (const words of ["Stripe", "organisation’s ID", "email address", "90 days"]) assert.ok(text.includes(words), words);
 });
 
 test("another plan app gets the same pages from its own plans", async () => {
@@ -132,4 +140,84 @@ test("another plan app gets the same pages from its own plans", async () => {
   } finally {
     delete apps.other;
   }
+});
+
+const COMPANY_NUMBER = /number 09266996/;
+/** A page with no parameters: its markup, and its words without it. */
+async function page(render: () => React.ReactNode | Promise<React.ReactNode>) {
+  const html = renderToStaticMarkup(await render());
+  return { html, text: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
+}
+const has = (text: string, words: string[]) => words.forEach((w) => assert.ok(text.includes(w), w));
+const lacks = (text: string, words: string[]) => words.forEach((w) => assert.ok(!text.includes(w), w));
+const links = (html: string, href: string) => assert.ok(html.includes(`href="${href}"`), href);
+/** Words that now belong to the general pages only. */
+const GENERAL_TERMS = ["09266996", "limits our responsibility for death or injury", "losses neither of us could have expected", "law of England and Wales"];
+const GENERAL_PRIVACY = ["09266996", "Railway for hosting", "record technical details", "Cloudflare Turnstile", "never reach this site and", "Information Commissioner", "We never sell your information", "Messages for as long as"];
+
+test("the general terms say who we are, how to reach us, the limits, the law and that app terms win", async () => {
+  const { html, text } = await page(GeneralTermsPage);
+  assert.match(text, COMPANY_NUMBER);
+  has(text, [...GENERAL_TERMS, "Lynton House", "add to these and win where they differ", "If we change these terms, we will put the new ones here", "Last changed on"]);
+  links(html, "/contact");
+  links(html, "/privacy");
+});
+
+test("the general privacy policy names the company, Stripe and Stripe Tax, and the rights", async () => {
+  const { html, text } = await page(GeneralPrivacyPage);
+  assert.match(text, COMPANY_NUMBER);
+  has(text, ["Stripe is our payment processor", "Stripe Tax", "Railway for hosting", "Cloudflare Turnstile", "legitimate interests", "Your rights", "ico.org.uk", "wins where they differ", "Last changed on"]);
+  links(html, "/contact");
+  links(html, "https://stripe.com/privacy");
+});
+
+test("the InziteAudio pages link the general ones and keep only what is about the app", async () => {
+  const terms = await page(AudioTermsPage), privacy = await page(AudioPrivacyPage);
+  links(terms.html, "/terms");
+  links(privacy.html, "/privacy");
+  lacks(terms.text, GENERAL_TERMS);
+  lacks(privacy.text, GENERAL_PRIVACY);
+  has(terms.text, ["these win for InziteAudio", "Renewal and price", "The most we will pay in total", "accept them at your next download"]);
+  has(privacy.text, ["this one wins for InziteAudio", "What the app sends", "The country cookie", "free trial stays"]);
+});
+
+test("a plan app’s pages link the general ones and keep only what is about the app", async () => {
+  await team();
+  for (const [render, href, moved] of [[TermsPage, "/terms", GENERAL_TERMS], [PrivacyPage, "/privacy", GENERAL_PRIVACY]] as const) {
+    const { html, text } = await page(() => render({ params: Promise.resolve({ slug: "pecc" }) }));
+    links(html, href);
+    has(text, ["for PE-CC"]);
+    lacks(text, [...moved]);
+  }
+});
+
+test("a plan app’s privacy policy says what the app itself holds, only if the app says", async () => {
+  await team();
+  const text = await read(PrivacyPage);
+  has(text, ["What PE-CC itself holds", ...apps.pecc.privacyAppData!]);
+  const { privacyAppData } = apps.pecc;
+  delete apps.pecc.privacyAppData;
+  try {
+    assert.doesNotMatch(await read(PrivacyPage), /itself holds/);
+  } finally {
+    apps.pecc.privacyAppData = privacyAppData;
+  }
+});
+
+test("an app on its own address links the general pages on this one", async () => {
+  await team();
+  apps.pecc.host = "pecc.example.com";
+  try {
+    for (const [render, href] of [[TermsPage, "terms"], [PrivacyPage, "privacy"]] as const) {
+      const { html } = await page(() => render({ params: Promise.resolve({ slug: "pecc" }) }));
+      links(html, `https://apps.inzite.com/${href}`);
+    }
+  } finally {
+    delete apps.pecc.host;
+  }
+});
+
+test("the sitemap lists the general pages", async () => {
+  const urls = (await sitemap()).map((entry) => entry.url.replace(/^https?:\/\/[^/]+/, ""));
+  has(urls.join(" ") + " ", [" /terms ", " /privacy "]);
 });
