@@ -98,7 +98,16 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 
 - `prisma db push` safety: new tables only; no new unique constraint on existing tables.
 - Stripe API version stays `2026-12-16.endive`; prices stay inline (`price_data`), as for licences, so no Prices permission; new restricted-key permission: Subscription Schedules (write), and Subscriptions (write) already covers item updates — to be confirmed in test mode.
-- Terms: the PE-CC plan needs its own terms (renewal, pro rata, downgrades at period end, price rise notice). Owner and lawyer.
+- Terms (owner, 1 Jan 2027: "make sure terms are updated"). PE-CC has no terms or privacy page today. The build adds both, at `/apps/pecc/terms` and `/apps/pecc/privacy` on this site (as for InziteAudio), linked from PE-CC's sign-up, plan and footer, with the same consent box at Checkout. They are published in the same release that puts the first plan on sale, not before. The terms must state:
+  - Plans, included users and the price per extra user; prices before VAT, VAT added for the customer's country.
+  - Monthly or yearly, renewing automatically until cancelled; the shortest period is one month.
+  - Upgrades and added users apply at once and are charged pro rata for the time left; downgrades, removed users and yearly → monthly apply at the end of the paid period, with no refund or credit.
+  - The trial, when a plan has one: the card is charged when it ends unless cancelled before.
+  - Price rises: an email at least 30 days before the next renewal; turn renewal off to avoid paying (as the InziteAudio terms).
+  - Non-payment or end of subscription: the organisation is locked (members see only the subscription page; nothing runs); its data is deleted **90 days** after the lock, with emails to the org admin 30 and 7 days before; paying again before then restores access and cancels the deletion.
+  - Cancelling: at the end of the paid period, through the customer portal.
+  - Enterprise and more users than self-service allows: by agreement ("Contact us").
+  The privacy page states the 90-day deletion after a lock, and names Stripe as payment processor. Both texts are drafts for the owner's lawyer.
 
 ## Open questions (owner)
 
