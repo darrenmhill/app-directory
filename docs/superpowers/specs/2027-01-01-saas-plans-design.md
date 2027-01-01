@@ -32,6 +32,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 ## Owner decisions (1 Jan 2027)
 
 - Approach 1.
+- PE-CC is a normal SaaS application (owner, 1 Jan 2027): no licence key, nothing to enter. Access is the account's sign-in and the organisation's billing state. Each organisation's admin manages it in PE-CC's **Billing** settings (`/org/billing`): plan, monthly or yearly, seats, card and invoices (the last through the Stripe portal).
 - A plan's price covers its included users; extra users are priced per user (see Extra users). (This replaces the earlier "tier = user band at a flat price".)
 - Upgrade (higher tier, or monthly → yearly): **at once**, Stripe charges the pro rata difference for the time left (`proration_behavior: always_invoice`).
 - Downgrade (lower tier, or yearly → monthly): **at the end of the paid period**, no refund or credit. The current tier stays until then.
