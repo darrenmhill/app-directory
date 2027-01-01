@@ -8,10 +8,10 @@ import { tidyCode } from "./partner-terms";
 /** After a sale, before its share is owed: time for a refund. */
 export const WAIT_DAYS = 30;
 
-/** The partner whose code this is, while it is switched on. */
-export async function findPartner(code: unknown) {
+/** The partner whose code this is, while it is switched on. A code works for one app only. */
+export async function findPartner(code: unknown, app: string) {
   const tidy = tidyCode(code);
-  return tidy ? prisma.partner.findFirst({ where: { code: tidy, isActive: true } }) : null;
+  return tidy ? prisma.partner.findFirst({ where: { code: tidy, app, isActive: true } }) : null;
 }
 
 export async function partnerByToken(token: string) {

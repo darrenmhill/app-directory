@@ -64,7 +64,7 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
   const found = findApp(slug), app = found && (await withTerms(found));
   if (!app || !isSellable(app)) return refuse(404);
 
-  const form = new URLSearchParams(body.toString("utf8")), typed = form.get("code")?.trim(), partner = typed ? await findPartner(typed) : null;
+  const form = new URLSearchParams(body.toString("utf8")), typed = form.get("code")?.trim(), partner = typed ? await findPartner(typed, app.slug) : null;
   const back = (problem: string) => seeOther(`${appUrl(app)}/buy?problem=${problem}${partner ? `&code=${partner.code}` : ""}`);
   if (!api) return back("unavailable");
   if (!limit.allow(getClientKey(request))) return back("busy");

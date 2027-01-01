@@ -8,7 +8,7 @@ Partners such as podcasts get a code. A buyer who uses it pays less at first, an
 
 ## How it works
 
-- `/admin/partners`: add a partner with a name, a code, the buyer's discount and the partner's share; change or switch off later. A change counts for new sales only.
+- `/admin/partners`: add a partner with a name, the one app the code works for, a code, the buyer's discount and the partner's share; change or switch off later. A change counts for new sales only.
 - The buy page takes a code, typed or in its address (`/buy?code=PODCAST10`), and shows the first price and the full one. A code that is unknown or off never turns into a full-price sale without telling the buyer.
 - The share is worked out at checkout from the discounted price before VAT, in pence, and goes with the subscription as `metadata.partner` and `metadata.partnerShare`. So the buyer's country, VAT and currency don't change it. The webhook puts both on the `Payment` of a first invoice.
 - A share is owed 30 days after the sale. A refund lowers it in proportion; after it was paid, the difference comes off what is owed next.

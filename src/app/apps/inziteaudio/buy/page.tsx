@@ -24,7 +24,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
   const recurring = recurringFor(app.licenceDays);
   const onSale = stripeApi() !== null && recurring !== null && isSellable(app);
   const { country, problem: sentBack, code } = await searchParams;
-  const partner = onSale ? await findPartner(code) : null;
+  const partner = onSale ? await findPartner(code, app.slug) : null;
   const problem = onSale && code && !partner ? "code" : sentBack;
   const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
   return (

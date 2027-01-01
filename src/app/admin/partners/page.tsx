@@ -5,7 +5,7 @@ import { adminFetch } from "@/lib/admin-fetch";
 import { apps, appUrl, priceText } from "@/lib/apps";
 import { DISCOUNTS } from "@/lib/payments/partner-terms";
 
-interface Partner { id: string; name: string; code: string; discountPercent: number; sharePercent: number; isActive: boolean; pageToken: string; sales: number; waitingPence: number; owedPence: number; paidPence: number; stripePayeeId: string | null; isPayeeReady: boolean }
+interface Partner { id: string; app: string; name: string; code: string; discountPercent: number; sharePercent: number; isActive: boolean; pageToken: string; sales: number; waitingPence: number; owedPence: number; paidPence: number; stripePayeeId: string | null; isPayeeReady: boolean }
 
 const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
 const small = "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50";
@@ -22,6 +22,7 @@ function Terms({ partner }: { partner?: Partner }) {
   return (
     <>
       <label className="text-sm text-gray-600">Partner name<input name="name" required maxLength={100} defaultValue={partner?.name} className={input} /></label>
+      {!partner && <label className="text-sm text-gray-600">App<select name="app" className={input}>{Object.values(apps).map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select></label>}
       {!partner && <label className="text-sm text-gray-600">Code that buyers use<input name="code" required pattern="\s*[A-Za-z0-9\-]{3,30}\s*" title="3 to 30 letters, numbers or hyphens" placeholder="PODCAST10" autoCapitalize="characters" className={`${input} uppercase placeholder:text-gray-400`} /></label>}
       <label className="text-sm text-gray-600">Off the buyer’s first payment<select name="discountPercent" defaultValue={partner?.discountPercent ?? 10} className={input}>{DISCOUNTS.map((d) => <option key={d} value={d}>{d ? `${d}%` : "Nothing"}</option>)}</select></label>
       <label className="text-sm text-gray-600">Partner’s share, in % before VAT<input name="sharePercent" type="number" min={1} max={80} required defaultValue={partner?.sharePercent ?? 20} className={input} /></label>
@@ -30,7 +31,7 @@ function Terms({ partner }: { partner?: Partner }) {
 }
 const read = (form: HTMLFormElement) => {
   const f = Object.fromEntries(new FormData(form)) as Record<string, string>;
-  return { name: f.name, code: f.code, discountPercent: Number(f.discountPercent), sharePercent: Number(f.sharePercent) };
+  return { app: f.app, name: f.name, code: f.code, discountPercent: Number(f.discountPercent), sharePercent: Number(f.sharePercent) };
 };
 
 export default function PartnersPage() {
@@ -69,14 +70,14 @@ export default function PartnersPage() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <h1 className="text-2xl font-bold text-gray-900">Partners</h1>
-          <p className="mt-1 text-sm text-gray-500">A partner earns a share of each buyer’s first payment, before VAT. It is owed 30 days after the sale, and a refund takes it back.</p>
+          <p className="mt-1 text-sm text-gray-500">Each code works for one app. A partner earns a share of each buyer’s first payment, before VAT. It is owed 30 days after the sale, and a refund takes it back.</p>
         </div>
         <button onClick={() => setAdding(!isAdding)} className={main}>{isAdding ? "Cancel" : "New partner"}</button>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
       {isAdding && (
-        <form onSubmit={(e) => { e.preventDefault(); void send("POST", read(e.currentTarget)); }} className="grid gap-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+        <form onSubmit={(e) => { e.preventDefault(); void send("POST", read(e.currentTarget)); }} className="grid gap-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
           <Terms />
           <button className={`justify-self-start ${main}`}>Add partner</button>
         </form>
@@ -88,7 +89,7 @@ export default function PartnersPage() {
         <section key={p.id} className="rounded-xl bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <h2 className="text-lg font-bold text-gray-900">{p.name}</h2>
-            <p className="text-sm text-gray-500">Code for buyers: <code className="rounded bg-gray-100 px-2 py-0.5 font-semibold text-gray-900">{p.code}</code></p>
+            <p className="text-sm text-gray-500">Code for {apps[p.app]?.name ?? p.app}: <code className="rounded bg-gray-100 px-2 py-0.5 font-semibold text-gray-900">{p.code}</code></p>
             <p className="mr-auto text-sm text-gray-500">{p.discountPercent ? `${p.discountPercent}% off for the buyer` : "No discount"}, {p.sharePercent}% for the partner</p>
             {!p.isActive && <span className="rounded-full bg-gray-200 px-3 py-1 text-xs font-medium text-gray-700">Switched off</span>}
           </div>
@@ -107,7 +108,7 @@ export default function PartnersPage() {
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             {p.owedPence > 0 && <button className={small} onClick={() => window.confirm(`Have you paid ${p.name} ${money(p.owedPence)}? This only notes it. It sends no money.`) && send("PATCH", { action: "paid", id: p.id, pence: p.owedPence })}>Mark {money(p.owedPence)} as paid</button>}
-            {Object.values(apps).map((app) => <CopyLink key={app.slug} url={`${appUrl(app)}/buy?code=${p.code}`}>{`Copy ${app.name} link`}</CopyLink>)}
+            {apps[p.app] && <CopyLink url={`${appUrl(apps[p.app])}/buy?code=${p.code}`}>{`Copy ${apps[p.app].name} link`}</CopyLink>}
             <CopyLink url={`${new URL(appUrl(Object.values(apps)[0])).origin}/partner/${p.pageToken}`}>Copy link to their own page</CopyLink>
             <button className={small} onClick={() => setEditing(editing === p.id ? null : p.id)}>{editing === p.id ? "Cancel" : "Change terms"}</button>
             {p.stripePayeeId && <button className={small} onClick={() => window.confirm(`Let ${p.name} enter new bank details? Anyone with the address of their page can then do so. Until that is done, don’t pay them.`) && send("PATCH", { action: "reset-payouts", id: p.id })}>Let them change bank details</button>}

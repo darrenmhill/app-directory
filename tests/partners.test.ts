@@ -26,7 +26,7 @@ const call = async (handler: (request: NextRequest) => Promise<Response>, method
   const response = await handler(new NextRequest("https://apps.inzite.com/api/admin/partners", { method, body: body && JSON.stringify(body) }));
   return [response.status, await response.json()];
 };
-const pod = { name: "The Pod", code: " pod-10 ", discountPercent: 10, sharePercent: 20 };
+const pod = { app: "inziteaudio", name: "The Pod", code: " pod-10 ", discountPercent: 10, sharePercent: 20 };
 const add = async () => (await call(POST, "POST", pod))[1].id as string;
 let n = 0;
 const sale = (partnerId: string, createdAt: Date, extra: object = {}) =>
@@ -45,22 +45,28 @@ test("only the admin sees or changes partners", async () => {
 
 test("a partner is added with a tidy code, which only one can have", async () => {
   const id = await add();
-  assert.equal((await findPartner("POD-10"))?.id, id);
-  assert.equal((await findPartner(" pod-10"))?.id, id);
-  for (const no of ["", "pod", "pod 10", null, ["POD-10"]]) assert.equal(await findPartner(no), null);
+  assert.equal((await findPartner("POD-10", "inziteaudio"))?.id, id);
+  assert.equal((await findPartner(" pod-10", "inziteaudio"))?.id, id);
+  for (const no of ["", "pod", "pod 10", null, ["POD-10"]]) assert.equal(await findPartner(no, "inziteaudio"), null);
   assert.deepEqual(await call(POST, "POST", pod), [409, { error: "Another partner has that code." }]);
-  for (const wrong of [{ code: "a b" }, { code: "ab" }, { discountPercent: 11 }, { sharePercent: 0 }, { sharePercent: 81 }, { name: " " }]) {
+  for (const wrong of [{ app: "nothing" }, { code: "a b" }, { code: "ab" }, { discountPercent: 11 }, { sharePercent: 0 }, { sharePercent: 81 }, { name: " " }]) {
     assert.equal((await call(POST, "POST", { ...pod, code: "OTHER", ...wrong }))[0], 400, JSON.stringify(wrong));
   }
+});
+
+test("a code works for its own app only", async () => {
+  const id = await add();
+  assert.equal(await findPartner("POD-10", "another"), null);
+  assert.equal((await prisma.partner.findUniqueOrThrow({ where: { id } })).app, "inziteaudio");
 });
 
 test("a code that is switched off isn't found, and can come back", async () => {
   const id = await add();
   const edit = (isActive: boolean) => call(PATCH, "PATCH", { action: "edit", id, name: "Pod", discountPercent: 20, sharePercent: 25, isActive });
   assert.equal((await edit(false))[0], 200);
-  assert.equal(await findPartner("POD-10"), null);
+  assert.equal(await findPartner("POD-10", "inziteaudio"), null);
   await edit(true);
-  assert.equal((await findPartner("POD-10"))?.sharePercent, 25);
+  assert.equal((await findPartner("POD-10", "inziteaudio"))?.sharePercent, 25);
 });
 
 test("a share waits 30 days, then is owed until it is marked as paid", async () => {

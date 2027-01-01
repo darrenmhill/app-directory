@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { priceText } from "@/lib/apps";
+import { findApp, priceText } from "@/lib/apps";
 import { partnerByToken, statement, WAIT_DAYS } from "@/lib/payments/partners";
 import { PAYEE_COUNTRIES, refreshPayee } from "@/lib/payments/payout-setup";
 import { stripeApi } from "@/lib/payments/stripe";
@@ -31,7 +31,7 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-12">
       <h1 className="text-3xl font-bold">{partner.name}</h1>
-      <p className="mt-2">Your code is <strong className="font-mono">{partner.code}</strong>{partner.isActive ? "" : ", which is switched off at the moment"}. {partner.discountPercent > 0 && `Buyers get ${partner.discountPercent}% off their first payment. `}You earn {partner.sharePercent}% of that payment before VAT.</p>
+      <p className="mt-2">Your code for {findApp(partner.app)?.name ?? partner.app} is <strong className="font-mono">{partner.code}</strong>{partner.isActive ? "" : ", which is switched off at the moment"}. {partner.discountPercent > 0 && `Buyers get ${partner.discountPercent}% off their first payment. `}You earn {partner.sharePercent}% of that payment before VAT.</p>
       <dl className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
         {([["Sales", sales], [`In their first ${WAIT_DAYS} days`, money(waitingPence)], ["Owed to you", money(owedPence)], ["Paid to you", money(paidPence)]] as const).map(([title, value]) => (
           <div key={title} className="rounded-xl bg-white p-4 text-gray-900 shadow-sm"><dt className="text-xs text-gray-600">{title}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd></div>

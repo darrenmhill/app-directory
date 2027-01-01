@@ -159,6 +159,8 @@ model Partner {
   id              String    @id @default(cuid())
   name            String
   code            String    @unique
+  // The one app it works for
+  app             String    @default("inziteaudio")
   // Off the buyer's first payment
   discountPercent Int
   // Of that payment before VAT

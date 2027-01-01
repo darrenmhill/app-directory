@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
+import { findApp } from "@/lib/apps";
 import { verifyAdmin } from "@/lib/auth";
 import { DISCOUNTS, tidyCode } from "@/lib/payments/partner-terms";
 import { listPartners, settle } from "@/lib/payments/partners";
@@ -12,7 +13,7 @@ const terms = {
   discountPercent: z.number().refine((n) => (DISCOUNTS as readonly number[]).includes(n)),
   sharePercent: z.number().int().min(1).max(80),
 };
-const fresh = z.object({ ...terms, code: z.string().transform((code, context) => tidyCode(code) ?? (context.addIssue({ code: "custom", message: "Not a code" }), z.NEVER)) });
+const fresh = z.object({ ...terms, app: z.string().refine((a) => !!findApp(a)), code: z.string().transform((code, context) => tidyCode(code) ?? (context.addIssue({ code: "custom", message: "Not a code" }), z.NEVER)) });
 const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("edit"), id: z.string(), isActive: z.boolean(), ...terms }),
   z.object({ action: z.literal("reset-payouts"), id: z.string() }),

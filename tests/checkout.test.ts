@@ -96,6 +96,7 @@ test("a partner's code takes its discount off the first payment and sends the sh
   const { id } = await prisma.partner.create({ data: { ...data, code: "PODCAST10", discountPercent: 10, pageToken: "a" } });
   await prisma.partner.create({ data: { ...data, code: "THANKS", discountPercent: 0, pageToken: "b" } });
   await prisma.partner.create({ data: { ...data, code: "OLD", discountPercent: 10, pageToken: "c", isActive: false } });
+  await prisma.partner.create({ data: { ...data, app: "another", code: "ELSEWHERE", discountPercent: 10, pageToken: "d" } });
   const asked: Stripe.Checkout.SessionCreateParams[] = [];
   const api = fakeStripe({ checkout: async (params) => (asked.push(params), "https://checkout.stripe.com/c/pay/cs_test_1") });
   const buy = (code: string, consent = "yes") => startCheckout(post(new URLSearchParams({ consent, code }).toString()), app.slug, api, limit());
@@ -114,7 +115,7 @@ test("a partner's code takes its discount off the first payment and sends the sh
   assert.equal(asked[2].subscription_data!.metadata!.partner, undefined);
 
   // Never the full price without a word.
-  for (const wrong of ["OLD", "NOBODY", "x y"]) assert.deepEqual(went(await buy(wrong)), problem("code"), wrong);
+  for (const wrong of ["OLD", "NOBODY", "ELSEWHERE", "x y"]) assert.deepEqual(went(await buy(wrong)), problem("code"), wrong);
   assert.deepEqual(went(await buy("podcast10", "no")), [303, `${appUrl(app)}/buy?problem=consent&code=PODCAST10`]);
   assert.equal(asked.length, 3);
 });
