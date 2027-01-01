@@ -12,6 +12,8 @@ export interface Code {
   coupon: string | null;
   /** Kept on the subscription, for the first payment's record. */
   marks: Record<string, string>;
+  /** The offer it is, which only one buyer may pay for. */
+  offerId?: string;
 }
 
 /** What the code does for this app, or null if it isn't known or has ended. The app needs a price. */
@@ -28,5 +30,5 @@ export async function findCode(typed: unknown, app: AppInfo): Promise<Code | nul
   if (!offer) return null;
   const off = Math.max(0, price - firstPence);
   // Named by what it takes off: after a change of price there is none until it is made, and never a wrong sum.
-  return { code: offer.code, firstPence: price - off, coupon: off ? `first-payment-minus-${off}` : null, marks: { offer: offer.id } };
+  return { code: offer.code, firstPence: price - off, coupon: off ? `first-payment-minus-${off}` : null, marks: { offer: offer.id }, offerId: offer.id };
 }

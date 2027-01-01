@@ -28,6 +28,7 @@ const app = apps.inziteaudio;
 const empty = async () => void (await prisma.payment.deleteMany(), await prisma.offer.deleteMany(), await prisma.licence.deleteMany(), await prisma.appTerms.deleteMany());
 beforeEach(async () => {
   cookie = createSessionToken("test-secret", 60_000);
+  sessions.clear();
   await empty();
   await prisma.appTerms.create({ data: { app: app.slug, pricePence: 2500, trialDays: 7, licenceDays: 365, maxDevices: 2 } });
 });
@@ -41,9 +42,23 @@ const call = async (handler: (request: NextRequest) => Promise<Response>, method
   return [response.status, await response.json()] as const;
 };
 const add = async () => (await call(POST, "POST", { app: app.slug, note: " A friend " }))[1] as { id: string; code: string };
+/** Stripe's Checkouts, by ID. */
+const sessions = new Map<string, "open" | "complete" | "expired">();
 const buy = async (code: string) => {
   const asked: Stripe.Checkout.SessionCreateParams[] = [];
-  const api = fakeStripe({ checkout: async (params) => (asked.push(params), "https://checkout.stripe.com/c/1") });
+  const api = fakeStripe({
+    checkoutForOne: async (params) => {
+      const id = `cs_${sessions.size + 1}`;
+      asked.push(params);
+      sessions.set(id, "open");
+      return { id, url: `https://checkout.stripe.com/c/${id}` };
+    },
+    endCheckout: async (id) => {
+      if (sessions.get(id) === "complete") return false;
+      sessions.set(id, "expired");
+      return true;
+    },
+  });
   const body = new URLSearchParams({ consent: "yes", code });
   const response = await startCheckout(new Request("https://apps.inzite.com/x", { method: "POST", body }), app.slug, api, new SlidingLimit(10, 60_000));
   return { to: response.headers.get("location"), asked: asked[0] };
@@ -74,7 +89,7 @@ test("an offer gets a code that can't be guessed, for its own app", async () => 
 
 test("£1 with UK VAT the first time, then the full price, and no partner", async () => {
   const { id, code } = await add(), { to, asked } = await buy(code);
-  assert.equal(to, "https://checkout.stripe.com/c/1");
+  assert.equal(to, "https://checkout.stripe.com/c/cs_1");
   assert.equal(firstPence + Math.round(firstPence * 0.2), 100);
   const item = asked.line_items![0].price_data!;
   assert.deepEqual([item.unit_amount, asked.discounts], [2500, [{ coupon: `first-payment-minus-${2500 - firstPence}` }]]);
@@ -98,6 +113,27 @@ test("once paid for it has ended; a renewal isn't the offer's", async () => {
   assert.equal((await buy(code)).to, `${appUrl(app)}/buy?problem=code`);
   const [offer] = (await call(GET as never, "GET"))[1] as { usedBy: { email: string } | null; note: string }[];
   assert.deepEqual([offer.note, offer.usedBy?.email], ["A friend", "friend@example.com"]);
+});
+
+test("only the last checkout opened can be paid", async () => {
+  const { code } = await add();
+  await buy(code);
+  assert.equal((await buy(code)).to, "https://checkout.stripe.com/c/cs_2");
+  assert.deepEqual([...sessions.values()], ["expired", "open"]);
+});
+
+test("two at the same moment get one open checkout between them", async () => {
+  const { code } = await add();
+  await Promise.all([buy(code), buy(code), buy(code)]);
+  assert.equal([...sessions.values()].filter((s) => s === "open").length, 1);
+});
+
+test("once paid at Stripe no other checkout opens, even before we are told", async () => {
+  const { code } = await add();
+  await buy(code);
+  sessions.set("cs_1", "complete");
+  assert.equal((await buy(code)).to, `${appUrl(app)}/buy?problem=code`);
+  assert.equal(sessions.size, 1);
 });
 
 test("a payment for an offer that isn't known is still recorded", async () => {

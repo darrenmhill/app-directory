@@ -13,6 +13,8 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
       amountPence: 1199, taxPence: 200, country: "GB", currency: "gbp", kind: "new", periodEnd, refundedPence: 0,
     }),
     checkout: async () => "https://checkout.stripe.com/c/pay/cs_test_1",
+    checkoutForOne: async () => ({ id: "cs_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" }),
+    endCheckout: async () => true,
     tax: async () => ({ taxPence: 200, ratePercent: 20 }),
     refund: async () => {},
     charge: async (id) => ({ id, paymentIntentId: "pi_1", amountPence: 1199, refundedPence: 0 }),

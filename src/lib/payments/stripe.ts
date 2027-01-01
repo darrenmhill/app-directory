@@ -69,6 +69,10 @@ export interface StripeApi {
   invoice(invoice: Stripe.Invoice): Promise<InvoiceFacts>;
   /** Answers the address of the Checkout page. */
   checkout(params: Stripe.Checkout.SessionCreateParams): Promise<string>;
+  /** The same, for a Checkout that must be the only one: with its ID, to end it by. With `UNDER_LOCK`. */
+  checkoutForOne(params: Stripe.Checkout.SessionCreateParams): Promise<{ id: string; url: string }>;
+  /** Ends a Checkout so that it can't be paid. False when it already was. Up to three requests, each with `UNDER_LOCK`. */
+  endCheckout(id: string): Promise<boolean>;
   /** The tax on a price before tax, for a buyer in this country. */
   tax(pricePence: number, country: string): Promise<TaxQuote>;
   /** Done already counts as done. */
@@ -296,6 +300,27 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
       const { url } = await stripe.checkout.sessions.create(params);
       if (!url) throw new Error("Stripe gave no Checkout address");
       return url;
+    },
+
+    async checkoutForOne(params) {
+      const { id, url } = await stripe.checkout.sessions.create(params, UNDER_LOCK);
+      if (!url) throw new Error("Stripe gave no Checkout address");
+      return { id, url };
+    },
+
+    async endCheckout(id) {
+      const status = async () => (await stripe.checkout.sessions.retrieve(id, {}, UNDER_LOCK)).status;
+      let now = await status();
+      if (now === "open") {
+        try {
+          now = (await stripe.checkout.sessions.expire(id, {}, UNDER_LOCK)).status;
+        } catch (err) {
+          // Paid, or run out, in between.
+          now = await status();
+          if (now === "open") throw err;
+        }
+      }
+      return now === "expired";
     },
 
     async tax(pricePence, country) {

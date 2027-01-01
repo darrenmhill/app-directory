@@ -169,6 +169,8 @@ model Offer {
   // Who it is for: only the admin sees it
   note      String
   isActive  Boolean   @default(true)
+  // The last Checkout opened for it. Only one is ever open, so that only one can be paid.
+  checkoutId String?
   createdAt DateTime  @default(now())
   payments  Payment[]
 }

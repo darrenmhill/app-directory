@@ -8,6 +8,7 @@ import type { SlidingLimit } from "../sliding-limit";
 import { boughtCookie, boughtToken } from "./bought";
 import { recurringFor } from "./interval";
 import { findCode, type Code } from "./codes";
+import { offerCheckout } from "./offers";
 import type { StripeApi } from "./stripe";
 
 const MAX_BODY_BYTES = 2048;
@@ -69,7 +70,10 @@ export async function startCheckout(request: Request, slug: string, api: StripeA
 
   try {
     const token = await boughtToken(request);
-    return seeOther(await api.checkout(checkoutParams(app, new Date(), hashToken(token), code)), { "Set-Cookie": boughtCookie(token) });
+    const params = checkoutParams(app, new Date(), hashToken(token), code);
+    const url = code?.offerId ? await offerCheckout(code.offerId, params, api) : await api.checkout(params);
+    if (!url) return seeOther(`${appUrl(app)}/buy?problem=code`);
+    return seeOther(url, { "Set-Cookie": boughtCookie(token) });
   } catch (err) {
     console.error(`[Checkout] No session for ${app.slug}:`, err instanceof Error ? err.message : err);
     return back("unavailable");
