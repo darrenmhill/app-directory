@@ -270,3 +270,8 @@ test("the general policy’s list of recipients is about this site, and it claim
   lacks(text, ["is responsible for this information", "says how long we keep the rest"]);
   has((await page(GeneralTermsPage)).text, ["If we change these terms or an app’s own"]);
 });
+
+test("the terms say that virtual Macs don't work", async () => {
+  const text = renderToStaticMarkup(await AudioTermsPage()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /works only on a real Mac\. It doesn’t work on a virtual Mac/);
+});

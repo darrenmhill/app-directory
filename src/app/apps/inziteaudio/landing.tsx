@@ -53,7 +53,7 @@ function Window({ dark, light, alt, isFirst = false, sizes }: { dark: StaticImag
 }
 
 const specs: [string, string][] = [
-  ["Mac", "Any Mac with Apple silicon (M1 or later). Intel Macs are not supported."],
+  ["Mac", "Any Mac with Apple silicon (M1 or later). Intel Macs and virtual Macs are not supported."],
   ["System", "macOS 14.2 or later. The AI Mixer’s larger models need macOS 15."],
   ["Memory", "8 GB. For the AI Mixer with larger models we suggest 16 GB."],
   ["Delay", "About 0.11 s. A shorter one for video, about half as long, can be chosen for each app."],
