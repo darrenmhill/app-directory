@@ -450,3 +450,42 @@ test("a payment the bank took back stops the licence and its billing, and a ques
   assert.equal(await revokedNotices(), 1);
   assert.ok(sent.length);
 });
+
+/** The admin's email goes out after the event is answered, so it is waited for. */
+const settled = () => new Promise((done) => setTimeout(done, 60));
+const withContact = async (run: () => Promise<void>) => {
+  process.env.CONTACT_EMAIL = "owner@example.com";
+  try { await run(); } finally { delete process.env.CONTACT_EMAIL; }
+};
+
+test("the admin hears of each sale once, and not of renewals", () => withContact(async () => {
+  const api = fakeStripe({ invoice: twoYears }), { sent, send } = recorder();
+  for (const e of [session(), paid("in_1"), paid("in_1"), paid("in_2")]) await handleEvent(e, api, send);
+  await settled();
+  const mine = sent.filter(([to]) => to === "owner@example.com");
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0][1].subject, "InziteAudio sold for £11.99");
+  for (const part of ["a@example.com", "£11.99, of which £2.00 is VAT", "United Kingdom", "https://apps.inzite.com/admin/payments"]) assert.ok(mine[0][1].text.includes(part), part);
+}));
+
+test("a sale's email names the code, and a free one says so", () => withContact(async () => {
+  const partner = await prisma.partner.create({ data: { name: "The Podcast", code: "PODTEST", discountPercent: 10, sharePercent: 20, pageToken: "podtest" } });
+  const { sent, send } = recorder();
+  await handleEvent(paid(), fakeStripe({
+    subscription: async () => subFacts({ partner: { id: partner.id, sharePence: 200 } }),
+    invoice: async (i) => invoiceFacts(i.id, { amountPence: 0, taxPence: 0 }),
+  }), send);
+  await settled();
+  const mine = sent.find(([to]) => to === "owner@example.com")![1];
+  assert.equal(mine.subject, "InziteAudio: a free licence was taken");
+  assert.match(mine.text, /Code: PODTEST, The Podcast/);
+  await prisma.payment.deleteMany();
+  await prisma.partner.deleteMany({ where: { code: "PODTEST" } });
+}));
+
+test("a sale counts as ever when the admin can't be emailed", () => withContact(async () => {
+  await handleEvent(paid(), fakeStripe(), async (to) => { if (to === "owner@example.com") throw new Error("The mail server is down"); });
+  await settled();
+  assert.deepEqual(await counts(), [1, 1]);
+  assert.equal((await licence()).keyEmailError, "");
+}));

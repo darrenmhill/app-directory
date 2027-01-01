@@ -10,6 +10,7 @@ import { handlePlanEvent } from "../plans/webhook";
 import { prisma } from "../prisma";
 import { RENEWAL_MARGIN_DAYS } from "./interval";
 import { deliverKey, type SendKey } from "./key-email";
+import { tellAdmin } from "./sale-email";
 import { chargeFacts, type ChargeFacts, type Renewal, type StripeApi, type SubscriptionFacts } from "./stripe";
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
@@ -94,7 +95,7 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
   // Partners earn on the first payment only.
   const partner = invoice.kind === "new" && sub.partner && (await prisma.partner.count({ where: { id: sub.partner.id } })) ? sub.partner : null;
   // One row for each invoice: a repeat of the event is skipped.
-  await prisma.payment.createMany({
+  const { count: isNewRow } = await prisma.payment.createMany({
     data: {
       app: sub.app,
       licenceId,
@@ -114,6 +115,8 @@ async function invoicePaid(object: Stripe.Invoice, api: StripeApi, send: SendKey
     },
     skipDuplicates: true,
   });
+  // Only the admin hears of it, so nothing waits for it.
+  if (isNewRow && invoice.kind === "new") void tellAdmin(findLicenceApp(sub.app)!, invoice.id, send);
   // A refund that came before this row was dropped, so it is applied now.
   if (invoice.refundedPence > 0) {
     const charge = { id: invoice.chargeId, paymentIntentId: invoice.paymentIntentId, refundedPence: invoice.refundedPence };
