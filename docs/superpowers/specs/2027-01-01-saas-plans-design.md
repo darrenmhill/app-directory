@@ -17,7 +17,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 - Per-seat quantity billing (a tier is a band at a flat price).
 - Usage-based billing (AI spend, runs) — PE-CC's quotas stay limits, not charges.
 - Coupons and discounts (parked feature).
-- Self-serve Enterprise (see Open questions).
+- Self-serve Enterprise: it is "Contact us" (owner, 1 Jan 2027).
 
 ## Anti-goals
 
@@ -36,6 +36,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 - Tier = user band, flat price per tier per period.
 - Upgrade (higher tier, or monthly → yearly): **at once**, Stripe charges the pro rata difference for the time left (`proration_behavior: always_invoice`).
 - Downgrade (lower tier, or yearly → monthly): **at the end of the paid period**, no refund or credit. The current tier stays until then.
+- Enterprise is not sold here. PE-CC shows "Contact us" (PE-CC's existing `/demo-requests` or the site's contact form) and a platform admin sets the tier by hand. This site never sends a tier for an organisation that has no `PlanSubscription`, so a hand-set Enterprise tier is never overwritten; a subscription that is bought later for that organisation does take over.
 - After a mid-month upgrade, PE-CC gives the new tier's **full** monthly quotas at once; what was used this month counts against them.
 
 ## Design
@@ -95,7 +96,6 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 
 ## Open questions (owner)
 
-- Enterprise (unlimited users): sold on this site at a fixed price, or by hand ("Contact us", tier set by a platform admin)?
 - Is a free tier (PE-CC's `demo`) where organisations start and fall back to?
 - Trial for PE-CC plans: none, or N days?
 
