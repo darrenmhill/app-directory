@@ -6,8 +6,10 @@ import { SlidingLimit } from "../sliding-limit";
 
 const MAX_BODY_BYTES = 8_192;
 
-/** The app's own variable: `<name>_<SLUG>`. */
-export const planEnv = (name: "PLAN_SECRET" | "PLAN_APP_ORIGIN", slug: string) => process.env[`${name}_${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`];
+type PlanVariable = "PLAN_SECRET" | "PLAN_APP_ORIGIN" | "PLAN_WEBHOOK_URL";
+/** The name of the app's own variable: `<name>_<SLUG>`. */
+export const planEnvName = (name: PlanVariable, slug: string) => `${name}_${slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+export const planEnv = (name: PlanVariable, slug: string) => process.env[planEnvName(name, slug)];
 
 export const refuse = (status: number, error: string) => Response.json({ error }, { status });
 

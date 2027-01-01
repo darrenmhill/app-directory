@@ -152,7 +152,7 @@ A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisat
 - `PlanApp`: per app, `selfServeMaxUsers` (default 5), `trialDays` (default 0, no trial) and `extraProductId`
 - `Plan`: one tier: `includedUsers`, `maxUsers` (total; null = unlimited), monthly and yearly prices and prices per extra user in pence **before VAT** (null = not offered), `sortOrder`, `isOnSale`. It is self-service only if `maxUsers` is set and within `selfServeMaxUsers`; otherwise "Contact us"
 - `PlanSubscription`: one organisation's subscription (`account` is its ID in the app), with any change waiting for the period's end. `duplicateOf` marks a second one that was cancelled. Its payments are `Payment` rows with `planSubscriptionId`
-- `PlanNotice`: outbox of messages to the app about a subscription
+- `PlanNotice`: outbox of messages to the app about a subscription (see Outbox below)
 - `src/lib/plans/plans.ts`: settings, plans, prices and the live (not `ended`) subscription
 - Plan API: a plan app's own server calls it (`src/lib/plans/api-auth.ts`, `planRequest`): `Authorization: Bearer <PLAN_SECRET_<SLUG>>`, a JSON body of at most 8 KB, 60 requests a minute per app across all its plan endpoints (`planApiLimit`). No cookies, no CORS. Errors are `{ "error": "<code>" }`
 - `POST /api/apps/<slug>/plan-checkout` (`src/lib/plans/checkout.ts`): body `{ account, email, tier, interval: "month"|"year", extraSeats?, returnUrl, consent: true }` → `{ url }` of a Checkout page. The app shows the consent box and sends `consent: true`; the time is kept as `consentAt`. The plan app's `trialDays` are given only to an organisation that has never had a subscription (any `PlanSubscription` row counts, ended too). It returns to `returnUrl` with `?billing=done` or `?billing=cancelled`. Errors: 400 `bad_request` / `bad_return_url`, 401 `unauthorized`, 403 `contact_us` (not self-service, or too many users), 404 `no_such_plan` (not on sale, or not by that interval), 409 `already_subscribed`, 429 `busy`, 502 `unavailable` (Stripe or the database failed), 503 `not_on_sale` (no Stripe or no plan secret)
@@ -181,7 +181,12 @@ A plan app is a web app with its own accounts (PE-CC, slug `pecc`). An organisat
 - Variables, one of each per plan app, `<SLUG>` in capitals (`PECC`):
   - `PLAN_SECRET_<SLUG>`: the secret the app's server sends to the plan API (`Authorization: Bearer`)
   - `PLAN_APP_ORIGIN_<SLUG>`: the app's origin (`https://host`, no trailing slash), the only place Checkout may return to
-  - `PLAN_WEBHOOK_URL_<SLUG>`: where the app is told of changes
+  - `PLAN_WEBHOOK_URL_<SLUG>`: where the app is told of changes (`https://` only; `http://` only when `NODE_ENV` is `test`). Without it the app's notices wait, unsent and uncounted, and each run logs that once
+- Outbox (`src/lib/plans/outbox.ts`, `sendDue`): started from `src/instrumentation.ts` (Node runtime only, never in `next build` or tests), a run every 30 s, each 30 s after the last one ended, so runs never overlap
+  - Each run takes up to 50 due notices (`sentAt` null, `nextAttemptAt` passed) with `FOR UPDATE SKIP LOCKED`, in a short transaction that runs one at a time (advisory lock), and claims each for 60 s while it is sent, so two runs never send the same notice. Apps without a URL aren't taken, so they never hold up another app's
+  - For each organisation only its highest unsent `version` is sent. Older unsent ones are marked sent with `lastError: "superseded by version N"` (no new column: the app drops older versions anyway, and the newest holds everything)
+  - The POST: the stored body with `issued` set to the time it is sent (everything else as stored, so the app, which refuses `issued` older than 3 days and 1 hour, never refuses a notice that waited), `Content-Type: application/json` and `X-Inzite-Signature: <base64url Ed25519 signature of the exact body>` (`signState`, the same text and signature as the `plan` read), `redirect: "error"`, 10 s timeout
+  - A 2xx answer marks it sent. Anything else, or no answer: `attempts` + 1, `lastError` (`HTTP 500`, or the error), tried again after 1 minute, doubling with each attempt, at most 1 hour. A notice first written more than 3 days ago is not sent again and is marked `lastError: "gave up"` (logged); a newer one for the organisation is still sent, and the app can read the state
 
 ## Prisma Notes
 
