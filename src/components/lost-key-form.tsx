@@ -30,11 +30,12 @@ export function LostKeyForm({ app, turnstileSiteKey }: { app: string; turnstileS
 
   return (
     <section id="lost-key" className="scroll-mt-6 rounded-2xl bg-(--ia-panel) p-6 ring-1 ring-(--ia-line) sm:p-8">
-      <h2 className="text-2xl font-bold">I lost my key</h2>
+      <h2 className="text-2xl font-bold">Find your licence</h2>
       {state === "sent" ? (
-        <p role="status" className="mt-3 text-(--ia-soft)">If a licence uses this address, we have sent it a link.</p>
+        <p role="status" className="mt-3 text-(--ia-soft)">If a licence uses this address, we have sent it a link. Open it within an hour and make your new key there. The old one then stops working.</p>
       ) : (
-        <form onSubmit={send} className="mt-6 space-y-5">
+        <form onSubmit={send} className="mt-3 space-y-5">
+          <p className="text-(--ia-soft)">Lost your key? Enter the email address you bought with. We email you a link that shows it’s yours and gives you a new key.</p>
           <label className="block text-sm font-medium">Email address on the licence
             <input name="email" type="email" required maxLength={254} autoComplete="email" className={field} />
           </label>
