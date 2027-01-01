@@ -14,7 +14,6 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 
 ## Non-goals
 
-- Per-seat quantity billing (a tier is a band at a flat price).
 - Usage-based billing (AI spend, runs) — PE-CC's quotas stay limits, not charges.
 - Coupons and discounts (parked feature).
 - Self-serve Enterprise: it is "Contact us" (owner, 1 Jan 2027).
@@ -39,6 +38,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 - Self-service (owner, 1 Jan 2027): individuals and small companies sign up, choose a plan and pay fully online. The limit is set in this site's admin, not in code: each plan app has `selfServeMaxUsers` (default 5), and each plan has its own `maxUsers`. A plan whose `maxUsers` is above the limit, or is unlimited, is "Contact us". Proposal (to confirm): this site is the source of truth for a plan's commercial terms (name, prices, trial, user limit, self-serve); the signed state carries `seats`, which PE-CC applies as the organisation's user limit over its tier's own `seats`. PE-CC stays the owner of every other feature and quota.
 - Trial (owner, 1 Jan 2027): optional. Each plan app has `trialDays` (0 = none), set in admin here. With a trial, Checkout takes the card and Stripe charges after the trial (`trial_period_days`); PE-CC gets `status: trialing` and gives the tier during it. Cancelling in the trial costs nothing.
 - Self sign-up is new work in PE-CC: sign-up page (name, email, password), email confirmation before anything else, a one-person organisation, then plan choice and Checkout, back logged in. Rate-limited and behind Turnstile. Colleagues are added by the org admin up to the plan's user limit.
+- Extra users (owner, 1 Jan 2027): a plan may have a cost per extra user, set in admin here for each plan (`extraUserMonthlyPence`, `extraUserYearlyPence`, before VAT; null = the plan takes no extra users). A plan's price covers its `includedUsers`; each extra user is billed on top. In Stripe: one subscription with two items, the plan (quantity 1) and extra users (quantity = extra seats), both inline `price_data`. Adding seats follows the upgrade rule (at once, pro rata charge for the time left); removing seats follows the downgrade rule (at the end of the paid period). The signed state carries `seats` = includedUsers + extra seats.
 - Enterprise is not sold here. PE-CC shows "Contact us" (PE-CC's existing `/demo-requests` or the site's contact form) and a platform admin sets the tier by hand. This site never sends a tier for an organisation that has no `PlanSubscription`, so a hand-set Enterprise tier is never overwritten; a subscription that is bought later for that organisation does take over.
 - After a mid-month upgrade, PE-CC gives the new tier's **full** monthly quotas at once; what was used this month counts against them.
 
@@ -47,7 +47,7 @@ This site already sells desktop-app licences through Stripe. It must also sell *
 ### Plans on this site
 
 - `src/lib/apps/index.ts`: an app gets `kind: "licence" | "plan"`. PE-CC is a `plan` app (slug `pecc`).
-- New table `Plan`: `app`, `tier` (PE-CC's tier slug), `name`, `maxUsers` (null = unlimited, always Contact us), `monthlyPence`, `yearlyPence` (both before VAT; null = not offered), `sortOrder`, `isOnSale`. Edited at `/admin/apps/<slug>/plans`. A changed price applies to new subscriptions and to existing ones at their next renewal only if the owner presses "Apply to existing" (parked with the price-rise feature; until then existing subscriptions keep their price).
+- New table `Plan`: `app`, `tier` (PE-CC's tier slug), `name`, `includedUsers`, `maxUsers` (total including extras; null = unlimited, always Contact us), `extraUserMonthlyPence`, `extraUserYearlyPence`, `monthlyPence`, `yearlyPence` (both before VAT; null = not offered), `sortOrder`, `isOnSale`. Edited at `/admin/apps/<slug>/plans`. A changed price applies to new subscriptions and to existing ones at their next renewal only if the owner presses "Apply to existing" (parked with the price-rise feature; until then existing subscriptions keep their price).
 - New table `PlanSubscription`: `app`, `account` (PE-CC's organisation ID), `email` (the buyer), `stripeCustomerId`, `stripeSubscriptionId` (`@@index`), `tier`, `interval` (`month` | `year`), `status` (`active` | `cancelling` | `past_due` | `ended`), `currentPeriodEnd`, `pendingTier`, `pendingInterval`, `pendingFrom`, `updatedAt`. One live row per (`app`, `account`). `Payment` rows (existing table) link to it as they link to licences.
 
 ### Buying (from inside PE-CC)
