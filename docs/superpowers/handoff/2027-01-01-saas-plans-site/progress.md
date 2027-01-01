@@ -45,3 +45,9 @@ Task 5: fix round 1/5 (3 Important + minors addressed; 160e68a). Round 2: lock r
 Task 5: fix round 2/5 (addressed; fe5e787). Task 5: complete (commits 041b895..fe5e787, 2 fix rounds, re-review clean).
 Task 5: minor (deferred, final wave): WHILE_CHANGING 120 s < worst case 132 s (raise to ~150 s or fix comment); log says 'lost when an upgrade failed' when updatePlanNow was never sent; Checkout createProduct now 6 s/1 retry (accepted).
 Owner (1 Jan 2027): 'Push all' and 'I'll continue on another session now so update all docs.' → handoff copied to docs/superpowers/handoff/, branch pushed. NOT deployed: Tasks 6-9, final review and fix wave remain.
+Task 6: complete (commits 325134c..a83a76e, review clean). Task 6: minor (deferred, final wave): 5 Minors in task-6-review.md (incl. test fixture body shape seats vs extraSeats). PE-CC must drop any version it already has or has passed (at-least-once, may arrive out of order) — already in PE-CC plan.
+Ruling (T7): PE-CC accepts a notice whose version EQUALS its stored one and re-applies it (idempotent); refuses only lower versions — so 'Send state again' works. PE-CC plan updated.
+Ruling (T7): changing a plan's includedUsers or maxUsers in admin applies to every live subscription on that plan at once: the admin save writes a notice for each (seats derive from the plan). Prices still apply to new subscriptions only. Owner told; cost if wrong: existing customers' seat limits move with the plan.
+Task 7: fix round 1/5 (Important + 4 minors; 2ff7c41).
+Ruling (T7 follow-up, final wave): two notices with the same version can differ (admin seat change). Site outbox: among rows with the same highest version for an account, send only the newest (createdAt) and supersede the rest. PE-CC: an equal version is re-applied only if its issued >= the stored issued. PE-CC plan updated.
+Task 7: re-review round 1 clean (2 new minors). Owner: 'Fix and push.' → round 2 for both minors, then push.
