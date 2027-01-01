@@ -12,8 +12,9 @@ const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3
 const button = "rounded-lg bg-accent-dark px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50";
 
 type Fields = Record<string, string>;
-const number = (value: string) => (value === "" ? null : Number(value));
-const pence = (pounds: string) => (pounds === "" ? null : Math.round(Number(pounds) * 100));
+/** Null when left empty. What isn’t a number is sent as typed, for the server to refuse: never as null. */
+const number = (value: string, to = (n: number) => n) => (value === "" ? null : Number.isFinite(Number(value)) ? to(Number(value)) : value);
+const pence = (pounds: string) => number(pounds, (n) => Math.round(n * 100));
 const pounds = (value: number | null | undefined) => (value === null || value === undefined ? "" : value / 100);
 
 /** Sends what is in a form, and says how it went. */
@@ -120,7 +121,7 @@ export default function PlansPage() {
       <div>
         <Link href="/admin/apps" className="text-sm text-accent-dark underline underline-offset-2">Apps</Link>
         <h1 className="text-2xl font-bold text-gray-900">{data ? `${data.app.name} plans` : "Plans"}</h1>
-        <p className="mt-1 text-sm text-gray-500">A change to included users reaches an organisation with its next subscription change.</p>
+        <p className="mt-1 text-sm text-gray-500">A change to a plan’s included or most users applies to every current subscription on it at once, and the app is told.</p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {!data && !error && <p className="text-gray-500">Loading…</p>}

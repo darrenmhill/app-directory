@@ -1,5 +1,6 @@
 // What the admin panel does with plans and their subscriptions. A PlanSubscription is never
 // written here: the admin's cancellations only ask Stripe, and the webhook stores what it says.
+import type { Plan, Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import type { AppInfo } from "../apps";
 import { dashboardUrl, type StripeApi } from "../payments/stripe";
@@ -69,10 +70,54 @@ export async function createPlan(app: AppInfo, input: unknown): Promise<Response
   return count ? done() : refuse(409, `There is already a plan for the tier ${checked.plan.tier}.`);
 }
 
+/** Not ended (a second subscription is stored as ended), and on the tier or waiting to move to it. */
+const liveOnTier = (app: string, tier: string, db: Prisma.TransactionClient = prisma) =>
+  db.planSubscription.findMany({
+    where: { app, status: { not: "ended" }, duplicateOf: null, OR: [{ tier }, { pendingTier: tier }] },
+    // One order for the organisations' locks, so that two saves never wait for each other
+    orderBy: [{ account: "asc" }, { id: "asc" }],
+  });
+
+/** How many would have more users than the plan allows, now or once a waiting change is made. */
+async function aboveMost(app: string, tier: string, { includedUsers, maxUsers }: Pick<PlanInput, "includedUsers" | "maxUsers">) {
+  if (maxUsers === null) return 0;
+  const above = (seats: number) => includedUsers + seats > maxUsers;
+  return (await liveOnTier(app, tier)).filter(
+    (s) => (s.tier === tier && above(s.extraSeats)) || ((s.pendingTier ?? s.tier) === tier && above(s.pendingExtraSeats ?? s.extraSeats)),
+  ).length;
+}
+
+/**
+ * Saves the plan and, in the same transaction, queues a notice for each live subscription it
+ * touches: a change of its users counts for them at once. The notice has the subscription's
+ * current version (the app applies that again): only the webhook writes the subscription.
+ */
+async function storeUsers(plan: Plan, data: PlanInput) {
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.plan.update({ where: { id: plan.id }, data });
+      for (const { app, account, id } of await liveOnTier(plan.app, plan.tier, tx)) {
+        // Waits for an event being stored, and holds off the next until the new users are saved
+        await lockOrganisation(tx, app, account);
+        const sub = await tx.planSubscription.findUniqueOrThrow({ where: { id } });
+        if (sub.status === "ended") continue;
+        // Dated after the lock, so that it is newer than any notice of this version
+        const now = new Date();
+        await tx.planNotice.create({ data: { app, account, version: sub.version, body: await stateBody(tx, sub), createdAt: now, nextAttemptAt: now } });
+      }
+    },
+    // A lock can be held while Stripe is asked, for up to 40 s
+    { timeout: 60_000 },
+  );
+}
+
 /**
  * The tier stays as it was made: subscriptions, and the app, know the plan by it. A new name
  * goes to the plan's Stripe product first, if it has one, so that a failure there leaves the
  * plan as it was. `api` is null when Stripe is not set up; only such a renaming needs it.
+ *
+ * Other included or most users are refused when a live subscription would be left above the
+ * most, and are told to the app (see `storeUsers`).
  */
 export async function savePlan(app: AppInfo, id: string, input: unknown, api: StripeApi | null): Promise<Response> {
   const stored = await prisma.plan.findFirst({ where: { id, app: app.slug } });
@@ -80,7 +125,15 @@ export async function savePlan(app: AppInfo, id: string, input: unknown, api: St
   const checked = checkPlan({ ...(input as object), tier: stored.tier });
   if ("error" in checked) return refuse(400, checked.error);
 
-  const { name } = checked.plan;
+  const { name, includedUsers, maxUsers } = checked.plan;
+  const usersChange = includedUsers !== stored.includedUsers || maxUsers !== stored.maxUsers;
+  if (usersChange) {
+    const count = await aboveMost(app.slug, stored.tier, checked.plan);
+    if (count) {
+      const who = count === 1 ? "1 subscription has" : `${count} subscriptions have`;
+      return refuse(409, `${who} more users than that would allow, so nothing was saved.`);
+    }
+  }
   if (name !== stored.name && stored.stripeProductId) {
     if (!api) return refuse(503, "Payments are not set up, so the plan can’t be renamed in Stripe.");
     try {
@@ -90,7 +143,16 @@ export async function savePlan(app: AppInfo, id: string, input: unknown, api: St
       return refuse(502, `Stripe did not rename the product, so nothing was saved: ${reason(err)}`);
     }
   }
-  await prisma.plan.update({ where: { id }, data: checked.plan });
+  if (!usersChange) {
+    await prisma.plan.update({ where: { id }, data: checked.plan });
+    return done();
+  }
+  try {
+    await storeUsers(stored, checked.plan);
+  } catch (err) {
+    console.error(`[Plans] Saving the users of plan ${app.slug}/${stored.tier} failed:`, reason(err));
+    return refuse(500, `The plan was not saved: ${reason(err)}`);
+  }
   return done();
 }
 
@@ -162,7 +224,7 @@ async function sendState(app: string, account: string, id: string): Promise<Resp
     return await prisma.$transaction(async (tx) => {
       // So that the state read and its version belong together
       await lockOrganisation(tx, app, account);
-      const current = await currentSubscription(app, account);
+      const current = await currentSubscription(app, account, tx);
       if (current?.id !== id) return refuse(409, "The app is told of another subscription of this organisation: send that one.");
       await tx.planNotice.create({ data: { app, account, version: current.version, body: await stateBody(tx, current), nextAttemptAt: new Date() } });
       return done();

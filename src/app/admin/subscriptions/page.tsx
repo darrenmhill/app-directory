@@ -73,7 +73,10 @@ export default function SubscriptionsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-gray-900">Subscriptions</h1>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Subscriptions</h1>
+        <p className="mt-1 text-sm text-gray-500">“Cancel at period end” first drops any change that is waiting, such as a move to another tier: the subscription then ends as it is now.</p>
+      </div>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</p>}

@@ -273,3 +273,74 @@ test("the routes, signed in", async () => {
   assert.equal(list.count, 1);
   assert.equal((await getSubscriptions(request("/api/admin/subscriptions?app=nope"))).status, 400);
 });
+
+const notices = async () =>
+  (await prisma.planNotice.findMany({ orderBy: { account: "asc" } })).map((n) => {
+    const state = JSON.parse(n.body);
+    return [n.account, n.version, state.version, state.seats, state.pendingSeats];
+  });
+
+test("a change of included users tells every live subscription on the plan, under its own version", async () => {
+  const p = await plan({ maxUsers: 20 });
+  await plan({ tier: "pro", name: "Pro", includedUsers: 10, maxUsers: 30 });
+  const one = await subscription();
+  const two = await subscription({ account: "org_2", status: "past_due", extraSeats: 0, version: 9 });
+  // Moves to this plan at the period's end: what waits for it has other seats too
+  await subscription({ account: "org_3", tier: "pro", extraSeats: 0, pendingTier: "team", pendingFrom: new Date("2027-02-01T00:00:00Z") });
+  await subscription({ account: "org_4", status: "ended" });
+  await subscription({ account: "org_5", status: "ended", duplicateOf: one.id, version: 0 });
+  await subscription({ account: "org_6", tier: "pro" });
+  await subscription({ account: "org_7", app: "another" });
+
+  assert.equal((await savePlan(app, p.id, { ...good, maxUsers: 20, includedUsers: 6 }, fakeStripe())).status, 200);
+  assert.deepEqual(await notices(), [["org_1", 4, 4, 7, null], ["org_2", 9, 9, 6, null], ["org_3", 4, 4, 10, 6]]);
+  assert.deepEqual(await prisma.planSubscription.findUniqueOrThrow({ where: { id: one.id } }), one);
+  assert.deepEqual(await prisma.planSubscription.findUniqueOrThrow({ where: { id: two.id } }), two);
+});
+
+test("a change of most users tells them too; a change of name, price or sale tells nobody", async () => {
+  const p = await plan();
+  await subscription();
+  for (const change of [{ name: "Crew" }, { monthlyPence: 1, yearlyPence: 2, extraUserMonthlyPence: 3 }, { sortOrder: 7, isOnSale: false }]) {
+    assert.equal((await savePlan(app, p.id, { ...good, ...change }, fakeStripe())).status, 200);
+  }
+  assert.equal(await prisma.planNotice.count(), 0);
+  assert.equal((await savePlan(app, p.id, { ...good, maxUsers: 8 }, fakeStripe())).status, 200);
+  assert.deepEqual(await notices(), [["org_1", 4, 4, 4, null]]);
+});
+
+test("the notice of a plan change is the newest of its version", async () => {
+  const p = await plan();
+  await subscription();
+  await prisma.planNotice.create({ data: { app: "pecc", account: "org_1", version: 4, body: "{}", nextAttemptAt: new Date() } });
+  assert.equal((await savePlan(app, p.id, { ...good, includedUsers: 4 }, fakeStripe())).status, 200);
+  const [newest] = await prisma.planNotice.findMany({ orderBy: [{ version: "desc" }, { createdAt: "desc" }] });
+  assert.equal(JSON.parse(newest.body).seats, 5);
+});
+
+test("a plan can't be left with subscriptions above its most users", async () => {
+  mock.method(console, "error", () => {});
+  const p = await plan({ maxUsers: 10, stripeProductId: "prod_team" });
+  await subscription({ extraSeats: 5 });
+  await subscription({ account: "org_2", extraSeats: 1 });
+  await subscription({ account: "org_3", extraSeats: 7, status: "ended" });
+  const api = fakeStripe();
+  // Lower the most, or raise the included: both would leave org_1 above it
+  for (const change of [{ maxUsers: 7 }, { includedUsers: 6, maxUsers: 10 }]) {
+    const [status, body] = await answer(await savePlan(app, p.id, { ...good, name: "Crew", ...change }, api));
+    assert.equal(status, 409);
+    assert.match(body.error, /^1 subscription /);
+  }
+  assert.deepEqual(api.calls, []);
+  assert.deepEqual([(await stored(p.id)).name, (await stored(p.id)).maxUsers, await prisma.planNotice.count()], ["Team", 10, 0]);
+  assert.equal((await savePlan(app, p.id, { ...good, maxUsers: 8 }, api)).status, 200);
+  assert.equal((await savePlan(app, p.id, { ...good, maxUsers: null }, api)).status, 200);
+});
+
+test("when a state can't be made, the plan is not saved", async () => {
+  mock.method(console, "error", () => {});
+  const p = await plan();
+  await subscription({ pendingTier: "gone", pendingFrom: new Date("2027-02-01T00:00:00Z") });
+  assert.equal((await savePlan(app, p.id, { ...good, includedUsers: 4 }, fakeStripe())).status, 500);
+  assert.deepEqual([(await stored(p.id)).includedUsers, await prisma.planNotice.count()], [3, 0]);
+});
