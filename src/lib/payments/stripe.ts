@@ -226,6 +226,11 @@ export function invoiceFacts(invoice: Stripe.Invoice, payment: Stripe.InvoicePay
   };
 }
 
+/** Stripe refuses the whole request over a field it doesn't know, so what is made here must fit its type exactly. */
+export function payeeFormParams(account: string, page: string): Stripe.V2.Core.AccountLinkCreateParams {
+  return { account, use_case: { type: "account_onboarding", account_onboarding: { refresh_url: page, return_url: page } } };
+}
+
 /** From the UK, a UK bank is paid by Faster Payments, and one elsewhere by its own country's transfers. */
 export function payeeParams({ partnerId, name, email, country, isCompany }: PayeeDetails): Stripe.V2.Core.AccountCreateParams {
   const requested = { requested: true };
@@ -437,8 +442,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
     },
 
     async payeeForm(account, page) {
-      const form = { configurations: ["recipient"], refresh_url: page, return_url: page };
-      return (await stripe.v2.core.accountLinks.create({ account, use_case: { type: "account_onboarding", account_onboarding: form } })).url;
+      return (await stripe.v2.core.accountLinks.create(payeeFormParams(account, page))).url;
     },
 
     async isPayeeReady(id) {

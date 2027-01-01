@@ -3,7 +3,7 @@ import { after, beforeEach, mock, test } from "node:test";
 
 import { refreshPayee, startPayoutSetup } from "../src/lib/payments/payout-setup";
 import type { PayeeDetails } from "../src/lib/payments/stripe";
-import { payeeParams } from "../src/lib/payments/stripe";
+import { payeeFormParams, payeeParams } from "../src/lib/payments/stripe";
 import { prisma } from "../src/lib/prisma";
 import { SlidingLimit } from "../src/lib/sliding-limit";
 import { fakeStripe } from "./fake-stripe";
@@ -98,4 +98,12 @@ test("Stripe is asked for the bank transfer that suits the country", () => {
   const fr = ask("FR", true);
   assert.deepEqual(fr.configuration, { recipient: { capabilities: { bank_accounts: { local: { requested: true } } } } });
   assert.equal(fr.identity!.entity_type, "company");
+});
+
+test("Stripe's form is asked for with only the fields it knows", () => {
+  // It refuses a whole request over one unknown field.
+  assert.deepEqual(payeeFormParams("acct_1", "https://a.example/p"), {
+    account: "acct_1",
+    use_case: { type: "account_onboarding", account_onboarding: { refresh_url: "https://a.example/p", return_url: "https://a.example/p" } },
+  });
 });
