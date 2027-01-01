@@ -94,7 +94,7 @@ npx prisma db push   # Push schema changes to database
 
 ## Apps, licences and support
 
-- `src/lib/apps/index.ts` lists the apps that are sold here. A new one: an entry there, a page in `src/app/apps/<slug>`, an `icon.svg` in `public/apps/<slug>`.
+- `src/lib/apps/index.ts` lists the apps that are sold here. A new one: an entry there, a page in `src/app/apps/<slug>`, an `icon.svg` and a 1000 x 560 `screenshot.jpg` in `public/apps/<slug>`.
 - An app's pages are in `src/app/apps/<slug>` and are reached at its `path` (InziteAudio: `/audio`, `/audio/karaoke`, `/buy`, `/support`, `/download`). To move it to its own address later, add the domain to the same Railway service and set `host` in `src/lib/apps/index.ts`: everything then redirects there. The API stays at `apps.inzite.com/api`, which sold copies of the app call
 - Price, trial, licence length and number of computers: defaults in `src/lib/apps`, changed for each app at `/admin/apps`. Read them with `withTerms`
 - Releases: `scripts/release.sh` in the app's repo makes a `.dmg` and a `.update`; upload both at `/admin/releases` and publish. The key that signs updates never comes here

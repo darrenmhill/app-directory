@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { captureUrl, type ScreenshotSettings } from "./screenshot-source";
+import { captureUrl, isThere, type ScreenshotSettings } from "./screenshot-source";
 import { isValidPublicUrl } from "./url-validation";
 
 const TIMEOUT = 15000; // 15s per screenshot
@@ -17,6 +17,11 @@ const captureSelect = {
 export async function captureScreenshot(projectId: string, url: string): Promise<boolean> {
   if (!isValidPublicUrl(url)) {
     console.warn(`[SCREENSHOT] Blocked private/invalid URL for ${projectId}: ${url}`);
+    return false;
+  }
+
+  if (!(await isThere(url))) {
+    console.warn(`[SCREENSHOT] No page to capture for ${projectId}: ${url}`);
     return false;
   }
 
