@@ -24,3 +24,10 @@ Partners such as podcasts get a code. A buyer who uses it pays less at first, an
 Discounts are Stripe coupons for one payment, `first-payment-<percent>`, made once for a fixed list, as the site's restricted key can't make them.
 
 **Not included:** remembering a code after the visitor leaves the buy page, sign-in for partners, automatic payouts.
+
+## Payout details (added the same day)
+
+- On their own page a partner gives an email, a country, and whether they are a person or a company, and goes on to Stripe's own form for the bank details. The site keeps only the id of their Stripe account.
+- Once Stripe can pay them, the page offers no way to change that. The page's address is its only protection, and whoever has it could otherwise send the money elsewhere. The admin can let them start again.
+- Payouts are still sent by hand from Stripe (Treasury, Payouts), then marked as paid here.
+- The site's restricted key needs write access to recipient accounts and account links.

@@ -166,6 +166,10 @@ model Partner {
   isActive        Boolean   @default(true)
   // The secret in the address of the partner's own page
   pageToken       String    @unique
+  // Their account in Stripe, which holds their bank details. We never see those.
+  stripePayeeId   String?
+  // Stripe has all it needs to pay them
+  isPayeeReady    Boolean   @default(false)
   createdAt       DateTime  @default(now())
   payments        Payment[]
 }

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { priceText } from "@/lib/apps";
 import { partnerByToken, statement, WAIT_DAYS } from "@/lib/payments/partners";
+import { PAYEE_COUNTRIES, refreshPayee } from "@/lib/payments/payout-setup";
+import { stripeApi } from "@/lib/payments/stripe";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +13,21 @@ export const metadata: Metadata = { title: { absolute: "Your partner page - Inzi
 const money = (pence: number) => (pence < 0 ? `−${priceText(-pence)}` : pence === 0 ? "£0" : priceText(pence));
 const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
+/** Why the payout form sent the partner back. */
+const problems: Record<string, string> = {
+  details: "Please check your email, your country, and whether you are a person or a company.",
+  busy: "Too many tries. Please wait an hour.",
+  unavailable: "Stripe’s form can’t be opened right now. Please try again later, or tell us.",
+};
+const field = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900";
+
 /** What a partner's code has sold and earned, with nothing about who bought. */
-export default async function PartnerPage({ params }: { params: Promise<{ token: string }> }) {
-  const partner = await partnerByToken((await params).token);
+export default async function PartnerPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ payout?: string | string[] }> }) {
+  const { token } = await params, { payout } = await searchParams;
+  const partner = await partnerByToken(token);
   if (!partner) notFound();
-  const { sales, waitingPence, owedPence, paidPence, months } = await statement(partner.id);
+  const { sales, waitingPence, owedPence, paidPence, months } = await statement(partner.id), payee = await refreshPayee(partner, stripeApi());
+  const problem = typeof payout === "string" && Object.hasOwn(problems, payout) ? problems[payout] : null;
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-12">
       <h1 className="text-3xl font-bold">{partner.name}</h1>
@@ -25,6 +37,31 @@ export default async function PartnerPage({ params }: { params: Promise<{ token:
           <div key={title} className="rounded-xl bg-white p-4 text-gray-900 shadow-sm"><dt className="text-xs text-gray-600">{title}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd></div>
         ))}
       </dl>
+      <section className="mt-8 rounded-xl bg-white p-5 text-gray-900 shadow-sm">
+        <h2 className="text-lg font-semibold">Getting paid</h2>
+        {payee === "ready" ? (
+          <p className="mt-2 text-sm">Stripe has your bank details, so we can pay you. To change them, please write to us.</p>
+        ) : (
+          <>
+            <p className="mt-2 text-sm">{payee === "started" ? "Stripe still needs something from you, or is checking what you entered. If you haven’t finished, continue here." : "We pay you through Stripe. Tell us where to start, then enter your bank details on Stripe’s own secure form. We never see them."}</p>
+            {problem && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{problem}</p>}
+            <form method="post" action={`/api/partner/${token}/payout`} className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+              {payee === "none" && (
+                <>
+                  <label>Your email<input name="email" type="email" required maxLength={200} autoComplete="email" className={field} /></label>
+                  <label>Country of your bank account<select name="country" defaultValue="GB" className={field}>{PAYEE_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+                  <fieldset className="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
+                    <legend className="mb-1">Who is paid?</legend>
+                    <label className="flex items-center gap-2"><input type="radio" name="kind" value="person" required /> Me, as a person</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="kind" value="company" required /> A company</label>
+                  </fieldset>
+                </>
+              )}
+              <button className="cursor-pointer justify-self-start rounded-lg bg-accent-dark px-4 py-2 font-medium text-white hover:opacity-90">{payee === "started" ? "Continue with Stripe" : "Set up payouts with Stripe"}</button>
+            </form>
+          </>
+        )}
+      </section>
       {months.length > 0 && (
         <table className="mt-8 w-full overflow-hidden rounded-xl bg-white text-left text-gray-900 shadow-sm">
           <thead className="text-xs text-gray-600"><tr><th className="px-4 py-3 font-medium">Month</th><th className="px-4 py-3 text-right font-medium">Sales</th><th className="px-4 py-3 text-right font-medium">Earned</th></tr></thead>

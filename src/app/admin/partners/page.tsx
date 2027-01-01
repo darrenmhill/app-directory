@@ -5,7 +5,7 @@ import { adminFetch } from "@/lib/admin-fetch";
 import { apps, appUrl, priceText } from "@/lib/apps";
 import { DISCOUNTS } from "@/lib/payments/partner-terms";
 
-interface Partner { id: string; name: string; code: string; discountPercent: number; sharePercent: number; isActive: boolean; pageToken: string; sales: number; waitingPence: number; owedPence: number; paidPence: number }
+interface Partner { id: string; name: string; code: string; discountPercent: number; sharePercent: number; isActive: boolean; pageToken: string; sales: number; waitingPence: number; owedPence: number; paidPence: number; stripePayeeId: string | null; isPayeeReady: boolean }
 
 const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
 const small = "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50";
@@ -97,6 +97,7 @@ export default function PartnersPage() {
               <div key={title}><dt className="text-xs text-gray-500">{title}</dt><dd className="text-xl font-semibold tabular-nums text-gray-900">{value}</dd></div>
             ))}
           </dl>
+          <p className="mt-3 text-sm text-gray-600">{p.isPayeeReady ? "Bank details are with Stripe." : p.stripePayeeId ? "Started giving Stripe bank details, not finished when last seen." : "No bank details yet. They add them on their own page."} {p.stripePayeeId && <a href="https://dashboard.stripe.com/global-payouts/recipients" target="_blank" rel="noreferrer" className="text-accent-dark underline underline-offset-2">Pay from Stripe</a>}</p>
           {editing === p.id && (
             <form onSubmit={(e) => { e.preventDefault(); void edit(p, read(e.currentTarget)); }} className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-3">
               <Terms partner={p} />
@@ -109,6 +110,7 @@ export default function PartnersPage() {
             {Object.values(apps).map((app) => <CopyLink key={app.slug} url={`${appUrl(app)}/buy?code=${p.code}`}>{`Copy ${app.name} link`}</CopyLink>)}
             <CopyLink url={`${new URL(appUrl(Object.values(apps)[0])).origin}/partner/${p.pageToken}`}>Copy link to their own page</CopyLink>
             <button className={small} onClick={() => setEditing(editing === p.id ? null : p.id)}>{editing === p.id ? "Cancel" : "Change terms"}</button>
+            {p.stripePayeeId && <button className={small} onClick={() => window.confirm(`Let ${p.name} enter new bank details? Anyone with the address of their page can then do so. Until that is done, don’t pay them.`) && send("PATCH", { action: "reset-payouts", id: p.id })}>Let them change bank details</button>}
             <button className={small} onClick={() => edit(p, { isActive: !p.isActive })}>{p.isActive ? "Switch code off" : "Switch code on"}</button>
           </div>
         </section>

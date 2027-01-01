@@ -117,6 +117,14 @@ test("the partner's page finds its partner by the token alone, and tells nothing
   assert.doesNotMatch(JSON.stringify(told), /buyer|example|GB|in_p/);
 });
 
+test("the admin can let a partner set up payouts again", async () => {
+  const id = await add();
+  await prisma.partner.update({ where: { id }, data: { stripePayeeId: "acct_1", isPayeeReady: true } });
+  assert.equal((await call(PATCH, "PATCH", { action: "reset-payouts", id }))[0], 200);
+  const { stripePayeeId, isPayeeReady } = await prisma.partner.findUniqueOrThrow({ where: { id } });
+  assert.deepEqual([stripePayeeId, isPayeeReady], [null, false]);
+});
+
 test("the admin's list has what each is owed, and Mark as paid refuses a sum that has changed", async () => {
   const id = await add();
   await sale(id, new Date(Date.now() - 40 * 86400_000));

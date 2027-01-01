@@ -7,6 +7,7 @@
 // Invoice's payment (not on the invoice): invoicePayments.list → data[].payment
 //   { type, payment_intent (.latest_charge .amount_refunded), charge (.amount_refunded) }
 // Charge: id, payment_intent, amount, amount_refunded
+// Account (v2), for a partner who is paid: id, configuration.recipient.capabilities.bank_accounts.*.status
 // Tax calculation: tax_amount_exclusive, tax_breakdown[0].tax_rate_details.percentage_decimal
 import Stripe from "stripe";
 
@@ -15,6 +16,9 @@ export interface SubscriptionFacts { id: string; customerId: string; app: string
 export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: "new" | "renewal"; periodEnd: Date; refundedPence: number }
 export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
 export interface TaxQuote { taxPence: number; ratePercent: number }
+
+/** A partner who is to be paid. */
+export interface PayeeDetails { partnerId: string; name: string; email: string; country: string; isCompany: boolean }
 
 export interface StripeApi {
   /** Throws if the signature is wrong. */
@@ -28,6 +32,11 @@ export interface StripeApi {
   refund(paymentIntentId: string): Promise<void>;
   stopRenewal(subscriptionId: string): Promise<void>;
   cancelNow(subscriptionId: string): Promise<void>;
+  /** Answers the id of a new account that can only receive money. */
+  newPayee(details: PayeeDetails): Promise<string>;
+  /** Answers the address of Stripe's form for their bank details. It works once, for a few minutes, and ends at `page`. */
+  payeeForm(accountId: string, page: string): Promise<string>;
+  isPayeeReady(accountId: string): Promise<boolean>;
 }
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
@@ -76,6 +85,18 @@ export function invoiceFacts(invoice: Stripe.Invoice, payment: Stripe.InvoicePay
     // The line's period is what was paid for; invoice.period_end is not.
     periodEnd: date(Math.max(...invoice.lines.data.map((line) => line.period.end))),
     refundedPence: typeof charge === "object" ? (charge?.amount_refunded ?? 0) : 0,
+  };
+}
+
+/** From the UK, a UK bank is paid by Faster Payments, and one elsewhere by its own country's transfers. */
+export function payeeParams({ partnerId, name, email, country, isCompany }: PayeeDetails): Stripe.V2.Core.AccountCreateParams {
+  const requested = { requested: true };
+  return {
+    contact_email: email,
+    display_name: name,
+    identity: { country: country.toLowerCase(), entity_type: isCompany ? "company" : "individual" },
+    configuration: { recipient: { capabilities: { bank_accounts: country === "GB" ? { fps: requested } : { local: requested } } } },
+    metadata: { partner: partnerId },
   };
 }
 
@@ -140,6 +161,21 @@ function adapter(stripe: Stripe, webhookSecret: string): StripeApi {
     },
 
     cancelNow: (subscriptionId) => cancelSubscription(stripe, subscriptionId),
+
+    async newPayee(details) {
+      return (await stripe.v2.core.accounts.create(payeeParams(details))).id;
+    },
+
+    async payeeForm(account, page) {
+      const form = { configurations: ["recipient"], refresh_url: page, return_url: page };
+      return (await stripe.v2.core.accountLinks.create({ account, use_case: { type: "account_onboarding", account_onboarding: form } })).url;
+    },
+
+    async isPayeeReady(id) {
+      const { configuration } = await stripe.v2.core.accounts.retrieve(id, { include: ["configuration.recipient"] }, WHILE_RENDERING);
+      const banks = configuration?.recipient?.capabilities?.bank_accounts;
+      return [banks?.fps, banks?.local].some((bank) => bank?.status === "active");
+    },
   };
 }
 

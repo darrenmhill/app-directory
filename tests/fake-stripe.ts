@@ -16,6 +16,9 @@ export function fakeStripe(overrides: Partial<StripeApi> = {}): StripeApi & { ca
     refund: async () => {},
     stopRenewal: async () => {},
     cancelNow: async () => {},
+    newPayee: async () => "acct_payee",
+    payeeForm: async () => "https://connect.stripe.com/setup/1",
+    isPayeeReady: async () => false,
     ...overrides,
   };
   const calls: string[] = [];

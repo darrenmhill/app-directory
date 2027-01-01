@@ -15,6 +15,7 @@ const terms = {
 const fresh = z.object({ ...terms, code: z.string().transform((code, context) => tidyCode(code) ?? (context.addIssue({ code: "custom", message: "Not a code" }), z.NEVER)) });
 const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("edit"), id: z.string(), isActive: z.boolean(), ...terms }),
+  z.object({ action: z.literal("reset-payouts"), id: z.string() }),
   z.object({ action: z.literal("paid"), id: z.string(), pence: z.number().int() }),
 ]);
 const no = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -44,7 +45,9 @@ export async function PATCH(request: NextRequest) {
   if (parsed.data.action === "paid") {
     return (await settle(parsed.data.id, parsed.data.pence)) ? NextResponse.json({ ok: true }) : no("What is owed has changed. Look at the new sum, then try again.", 409);
   }
-  const { id, name, discountPercent, sharePercent, isActive } = parsed.data;
-  const { count } = await prisma.partner.updateMany({ where: { id }, data: { name, discountPercent, sharePercent, isActive } });
+  const { action, id, ...terms } = parsed.data;
+  // The old account stays in Stripe, unused.
+  const data = action === "reset-payouts" ? { stripePayeeId: null, isPayeeReady: false } : terms;
+  const { count } = await prisma.partner.updateMany({ where: { id }, data });
   return count ? NextResponse.json({ ok: true }) : no("Not found", 404);
 }
