@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apps, licenceApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
-interface Release { id: string; app: string; version: string; build: number; notes: string; customNotes: string; size: number; isPublished: boolean; downloads: number; createdAt: string }
+interface Release { id: string; app: string; version: string; build: number; notes: string; customNotes: string; size: number; isPublished: boolean; isBeta: boolean; downloads: number; createdAt: string }
 const small = "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50";
 const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800";
 
@@ -91,7 +91,7 @@ export default function ReleasesPage() {
         <label className="text-sm text-gray-600">Disk image (.dmg)<input name="disk" type="file" accept=".dmg" required className={input} /></label>
         <label className="text-sm text-gray-600">Update (.update)<input name="update" type="file" accept=".update" required className={input} /></label>
         <button disabled={isSending} className="rounded-lg bg-accent-dark px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">{isSending ? "Uploading…" : "Upload"}</button>
-        <p className="text-sm text-gray-500 sm:col-span-2 lg:col-span-4">scripts/release.sh makes both files. Nobody sees a release until you publish it.</p>
+        <p className="text-sm text-gray-500 sm:col-span-2 lg:col-span-4">scripts/release.sh makes both files. Nobody sees a release until you publish it. “Offer as beta” shows it only to licences with “Give betas” on, under Licences.</p>
       </form>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {!releases ? <p className="text-gray-500">Loading…</p> : releases.length === 0 ? <p className="rounded-xl bg-white p-8 text-center text-gray-500 shadow-sm">No releases yet. The page says that the download opens soon.</p> : releases.map((r) => (
@@ -101,10 +101,10 @@ export default function ReleasesPage() {
             <p className="mt-1 text-sm text-gray-500">{day(r.createdAt)}, {(r.size / 1e6).toFixed(1)} MB, {r.downloads} downloads and updates</p>
             {r.notes && <div className="mt-2 text-sm"><p className="text-gray-500">Signed notes</p><p className="whitespace-pre-wrap text-gray-800">{r.notes}</p></div>}
           </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-medium ${r.isPublished ? "bg-green-100 text-green-700" : "bg-gray-200 text-gray-700"}`}>{r.isPublished ? "Published" : "Not published"}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-medium ${r.isPublished ? "bg-green-100 text-green-700" : r.isBeta ? "bg-indigo-100 text-indigo-700" : "bg-gray-200 text-gray-700"}`}>{r.isPublished ? "Published" : r.isBeta ? "Beta" : "Not published"}</span>
           {r.isPublished
             ? <button className={small} onClick={() => change(r, "PATCH", { isPublished: false }, "Withdraw it? Those who have it keep it.")}>Withdraw</button>
-            : <><button className={small} onClick={() => change(r, "PATCH", { isPublished: true }, `Publish ${r.version}? Every copy of the app will offer it.`)}>Publish</button><button className={`${small} text-red-700`} onClick={() => change(r, "DELETE", undefined, "Delete this release?")}>Delete</button></>}
+            : <><button className={small} onClick={() => change(r, "PATCH", { isPublished: true }, `Publish ${r.version}? Every copy of the app will offer it.`)}>Publish</button>{r.isBeta ? <button className={small} onClick={() => change(r, "PATCH", { isBeta: false }, "End this beta? Those who have it keep it.")}>End beta</button> : <><button className={small} onClick={() => change(r, "PATCH", { isBeta: true }, `Offer ${r.version} as a beta? Only licences that get betas see it.`)}>Offer as beta</button><button className={`${small} text-red-700`} onClick={() => change(r, "DELETE", undefined, "Delete this release?")}>Delete</button></>}</>}
           <NotesForm saved={r.customNotes} save={(customNotes) => change(r, "PATCH", { customNotes })} />
         </article>
       ))}

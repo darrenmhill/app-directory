@@ -64,6 +64,8 @@ model Licence {
   expiresAt   DateTime
   maxDevices  Int          @default(2)
   isRevoked   Boolean      @default(false)
+  // Is offered beta releases, before they are out for everyone
+  getsBetas   Boolean      @default(false)
   // The payment it came from, so that a repeated message about one makes no second licence.
   reference   String?      @unique
   note        String       @default("")
@@ -278,6 +280,8 @@ model Release {
   // What the app checks: signed on the Mac that made it, with a key that is never here.
   manifest    String
   isPublished Boolean  @default(false)
+  // Offered only to licences that get betas. Never together with isPublished.
+  isBeta      Boolean  @default(false)
   downloads   Int      @default(0)
   createdAt   DateTime @default(now())
 

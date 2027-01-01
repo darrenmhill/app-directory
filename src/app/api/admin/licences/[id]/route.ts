@@ -15,6 +15,7 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("new-key") }),
   z.object({ action: z.literal("stop-renewal") }),
   z.object({ action: z.literal("cancel-now") }),
+  z.object({ action: z.literal("betas"), isOn: z.boolean() }),
   z.object({ action: z.literal("remove-device"), activation: z.string() }),
   z.object({
     action: z.literal("edit"),
@@ -54,6 +55,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (!made) return NextResponse.json({ error: NO_LINKS }, { status: 503 });
       return NextResponse.json({ ok: true, ...made, email: licence.email });
     }
+    case "betas":
+      await prisma.licence.update({ where: { id }, data: { getsBetas: c.isOn } });
+      break;
     case "remove-device":
       await prisma.activation.deleteMany({ where: { id: c.activation, licenceId: id } });
       break;

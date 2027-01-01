@@ -7,7 +7,7 @@ import { adminFetch, day } from "@/lib/admin-fetch";
 import { KeyLinkCard, type NewLink } from "@/components/key-link-card";
 
 interface Activation { id: string; device: string; appVersion: string; firstSeen: string; lastSeen: string }
-interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; reference: string | null; stripeSubscriptionId: string | null; renewal: string | null; renewsAt: string | null; note: string; createdAt: string; activations: Activation[] }
+interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; getsBetas: boolean; reference: string | null; stripeSubscriptionId: string | null; renewal: string | null; renewsAt: string | null; note: string; createdAt: string; activations: Activation[] }
 interface Overview { slug: string; name: string; licences: number; ending: number; trials: number; newTrials: number; open: number }
 
 const input = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
@@ -157,6 +157,7 @@ export default function LicencesPage() {
                   {l.activations.length > 0 && <span className="text-sm text-gray-600">version {[...new Set(l.activations.map((a) => a.appVersion || "unknown"))].join(", ")}</span>}
                   <span className="text-sm text-gray-600">until {day(l.expiresAt)}</span>
                   <span className="text-sm text-gray-600">{renewalText(l)}</span>
+                  {l.getsBetas && <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-medium text-indigo-700">Betas</span>}
                   <span className={`rounded-full px-3 py-1 text-xs font-medium ${colour}`}>{word}</span>
                 </button>
                 {isOpen && (
@@ -175,6 +176,7 @@ export default function LicencesPage() {
                     <div className="flex flex-wrap gap-2">
                       <button className={small} onClick={() => act(l, { action: "renew" }, `Add a year for ${l.email}?`)}>Add a year</button>
                       <button className={small} onClick={() => act(l, { action: "edit", maxDevices: l.maxDevices + 1 })}>One more Mac</button>
+                      <button className={small} onClick={() => act(l, { action: "betas", isOn: !l.getsBetas }, undefined, l.getsBetas ? `${l.email} gets no more betas. A beta that is installed stays.` : `${l.email} is now offered betas.`)}>{l.getsBetas ? "Stop betas" : "Give betas"}</button>
                       {!l.isRevoked && <button className={small} onClick={() => act(l, { action: "new-key" }, "Make a new key? The old one stops working.")}>New key</button>}
                       {l.isRevoked
                         ? <button className={small} onClick={() => act(l, { action: "restore" })}>Restore</button>

@@ -9,7 +9,7 @@ import { GET as usersRoute } from "../src/app/api/admin/users/route";
 import { apps } from "../src/lib/apps";
 import { check, issue } from "../src/lib/licensing";
 import { seal, signingKey, unseal } from "../src/lib/licensing/pass";
-import { mayUpdate } from "../src/lib/licensing/updates";
+import { updateRights } from "../src/lib/licensing/updates";
 import { runningTrials, users } from "../src/lib/licensing/versions";
 import { prisma } from "../src/lib/prisma";
 
@@ -85,15 +85,15 @@ test("updates are for a running trial or licence", async () => {
   const { id, key } = await issue({ app: app.slug, email: "a@example.com", days: 30 }, start);
   const trial = await pass(1), licence = await pass(2, key!);
   for (const p of [trial, licence]) {
-    assert.equal(await mayUpdate(app.slug, p, start), true);
-    assert.equal(await mayUpdate("another", p, start), false);
+    assert.equal((await updateRights(app.slug, p, start)).mayUpdate, true);
+    assert.equal((await updateRights("another", p, start)).mayUpdate, false);
   }
-  for (const none of [null, "", "Bearer ", "Bearer x.y", trial.slice(7)]) assert.equal(await mayUpdate(app.slug, none, start), false);
-  assert.equal(await mayUpdate(app.slug, trial, days(app.trialDays + 1)), false);
-  assert.equal(await mayUpdate(app.slug, licence, days(29)), true);
-  assert.equal(await mayUpdate(app.slug, licence, days(31)), false);
+  for (const none of [null, "", "Bearer ", "Bearer x.y", trial.slice(7)]) assert.equal((await updateRights(app.slug, none, start)).mayUpdate, false);
+  assert.equal((await updateRights(app.slug, trial, days(app.trialDays + 1))).mayUpdate, false);
+  assert.equal((await updateRights(app.slug, licence, days(29))).mayUpdate, true);
+  assert.equal((await updateRights(app.slug, licence, days(31))).mayUpdate, false);
   await prisma.licence.update({ where: { id }, data: { isRevoked: true } });
-  assert.equal(await mayUpdate(app.slug, licence, start), false);
+  assert.equal((await updateRights(app.slug, licence, start)).mayUpdate, false);
 });
 
 test("the site offers later builds only to them, and older copies still reach the last open one", async () => {

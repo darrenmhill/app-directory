@@ -67,9 +67,12 @@ export async function addRelease(app: string, disk: Uint8Array<ArrayBuffer>, upd
   return prisma.release.create({ data: { app, version, build, notes, size: disk.length, disk, archive, manifest }, select: { id: true } });
 }
 
+/** Those that are out, and betas only for someone who gets them. */
+const visible = (withBetas: boolean) => (withBetas ? { OR: [{ isPublished: true }, { isBeta: true }] } : { isPublished: true });
+
 /** The newest one that is out, or the newest up to a build, without its files. */
-export const newestRelease = (app: string, upTo?: number) =>
-  prisma.release.findFirst({ where: { app, isPublished: true, build: { lte: upTo } }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
+export const newestRelease = (app: string, upTo?: number, withBetas = false) =>
+  prisma.release.findFirst({ where: { app, ...visible(withBetas), build: { lte: upTo } }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
 
 /** The version people get now: the newest published release's, or the one the app was listed with. */
 export async function currentVersion(app: AppInfo): Promise<string> {
@@ -94,9 +97,9 @@ function fileOf(id: string, kind: "disk" | "archive"): Promise<Uint8Array<ArrayB
 }
 
 /** The disk image of the newest version, or the archive of one version for an update. Counted for `request`. */
-export async function releaseFile(app: string, build?: number, request?: Request): Promise<Response> {
+export async function releaseFile(app: string, build?: number, request?: Request, withBetas = false): Promise<Response> {
   const isUpdate = build !== undefined;
-  const found = await prisma.release.findFirst({ where: { app, build, isPublished: true }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
+  const found = await prisma.release.findFirst({ where: { app, build, ...visible(withBetas && isUpdate) }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
   if (!found) return new Response("There is no such download.", { status: 404 });
   if (request && isDownload(request)) {
     try {
