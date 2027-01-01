@@ -1,5 +1,7 @@
 // What a plan subscription is, as the app is told it, and the one place it is written.
+import { sign } from "node:crypto";
 import { Prisma, type Plan, type PlanSubscription } from "@/generated/prisma/client";
+import { signingKey } from "../licensing/pass";
 import type { PlanScheduleFacts, PlanSubscriptionFacts } from "../payments/stripe";
 
 /** What the app is told: times in seconds, seats with the included users. */
@@ -83,6 +85,9 @@ async function lock(tx: Prisma.TransactionClient, key: string) {
 /** One event at a time for a subscription: taken before Stripe is asked about it. */
 export const lockSubscription = (tx: Prisma.TransactionClient, id: string) => lock(tx, `plan-subscription:${id}`);
 
+/** One change asked for by the app at a time for a subscription. Apart from the webhook's locks, which it never waits for. */
+export const lockPlanChange = (tx: Prisma.TransactionClient, id: string) => lock(tx, `plan-change:${id}`);
+
 /** One event at a time for an organisation's subscriptions: always taken after the subscription's. */
 export const lockOrganisation = (tx: Prisma.TransactionClient, app: string, account: string) => lock(tx, `plan:${app}:${account}`);
 
@@ -95,11 +100,19 @@ async function findTier(tx: Prisma.TransactionClient, sub: PlanSubscription, tie
   return plan;
 }
 
+/** The text the app is told of the subscription, as it is stored. Throws when a tier isn't in the plans table. */
+export async function stateBody(db: Prisma.TransactionClient, sub: PlanSubscription): Promise<string> {
+  const plan = await findTier(db, sub, sub.tier);
+  const pendingPlan = sub.pendingTier ? await findTier(db, sub, sub.pendingTier) : null;
+  return JSON.stringify(planState(sub, plan, pendingPlan));
+}
+
+/** The signature of exactly this text (Ed25519, `LICENCE_PRIVATE_KEY`), in base64url: notices and reads alike. */
+export const signState = (body: string, key = signingKey()): string => sign(null, Buffer.from(body), key).toString("base64url");
+
 async function notify(tx: Prisma.TransactionClient, sub: PlanSubscription) {
-  const plan = await findTier(tx, sub, sub.tier);
-  const pendingPlan = sub.pendingTier ? await findTier(tx, sub, sub.pendingTier) : null;
   // The signature is made when it is sent, over exactly this text.
-  const body = JSON.stringify(planState(sub, plan, pendingPlan));
+  const body = await stateBody(tx, sub);
   await tx.planNotice.create({ data: { app: sub.app, account: sub.account, version: sub.version, body, nextAttemptAt: new Date() } });
 }
 

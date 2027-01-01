@@ -27,6 +27,11 @@ export function priceFor(plan: Plan, interval: "month" | "year"): { basePence: n
 export const liveSubscription = (app: string, account: string): Promise<PlanSubscription | null> =>
   prisma.planSubscription.findFirst({ where: { app, account, status: { not: "ended" } }, orderBy: { createdAt: "desc" } });
 
+/** The one the app is told of: the live one, or else the newest that isn't a cancelled second one. */
+export const currentSubscription = async (app: string, account: string): Promise<PlanSubscription | null> =>
+  (await liveSubscription(app, account)) ??
+  prisma.planSubscription.findFirst({ where: { app, account, duplicateOf: null }, orderBy: { createdAt: "desc" } });
+
 /** Whether it has ever subscribed, ended or not: the trial is only for the first time. */
 export const hasSubscribed = async (app: string, account: string): Promise<boolean> =>
   (await prisma.planSubscription.findFirst({ where: { app, account }, select: { id: true } })) !== null;

@@ -13,8 +13,8 @@ export const refuse = (status: number, error: string) => Response.json({ error }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
-/** The app and what it sent, or the answer that refuses the request. */
-export async function planRequest(request: Request, slug: string, limit: SlidingLimit): Promise<{ app: AppInfo; body: unknown } | Response> {
+/** The app, when the request comes from its own server, or the answer that refuses it. Reads no body. */
+export async function planCaller(request: Request, slug: string, limit: SlidingLimit): Promise<AppInfo | Response> {
   const app = findApp(slug);
   if (app?.kind !== "plan") return refuse(404, "not_found");
 
@@ -27,7 +27,13 @@ export async function planRequest(request: Request, slug: string, limit: Sliding
 
   // Counted only with the right secret, so that nobody else can use up the app's requests.
   if (!limit.allow(app.slug)) return refuse(429, "busy");
+  return app;
+}
 
+/** The app and what it sent, or the answer that refuses the request. */
+export async function planRequest(request: Request, slug: string, limit: SlidingLimit): Promise<{ app: AppInfo; body: unknown } | Response> {
+  const app = await planCaller(request, slug, limit);
+  if (app instanceof Response) return app;
   const read = await readJson(request, MAX_BODY_BYTES);
   return read.ok ? { app, body: read.body } : refuse(read.status, "bad_request");
 }

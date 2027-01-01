@@ -73,7 +73,7 @@ export interface StripeApi {
   schedulePlanChange(id: string, items: PlanItems, metadata: Record<string, string>, from: Date): Promise<void>;
   /** The change waiting in the schedule, or null when there is none. */
   planSchedule(scheduleId: string): Promise<PlanScheduleFacts | null>;
-  /** Drops a waiting change: the subscription goes on as it is. */
+  /** Drops a waiting change: the subscription goes on as it is. One already released counts as done. */
   releasePlanSchedule(scheduleId: string): Promise<void>;
   /** Answers the address of a Customer Portal session. */
   portal(customerId: string, returnUrl: string): Promise<string>;
@@ -217,6 +217,20 @@ export async function refundPayment(stripe: Stripe, paymentIntentId: string, opt
   }
 }
 
+/**
+ * Drops a schedule's waiting change. One already released (or otherwise finished) counts as
+ * done; any other failure is thrown.
+ */
+export async function releaseSchedule(stripe: Stripe, scheduleId: string): Promise<void> {
+  try {
+    await stripe.subscriptionSchedules.release(scheduleId);
+  } catch (err) {
+    if (!(err instanceof Stripe.errors.StripeInvalidRequestError)) throw err;
+    const { status } = await stripe.subscriptionSchedules.retrieve(scheduleId);
+    if (status === "active" || status === "not_started") throw err;
+  }
+}
+
 // Page rendering waits for this one, so it gives up quickly.
 const WHILE_RENDERING = { timeout: 3000, maxNetworkRetries: 0 };
 
@@ -332,9 +346,7 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
       return { tier: next.metadata?.tier ?? null, ...planItemFacts(next.items), from: date(next.start_date) };
     },
 
-    async releasePlanSchedule(scheduleId) {
-      await stripe.subscriptionSchedules.release(scheduleId);
-    },
+    releasePlanSchedule: (scheduleId) => releaseSchedule(stripe, scheduleId),
 
     async portal(customerId, returnUrl) {
       const { url } = await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl });

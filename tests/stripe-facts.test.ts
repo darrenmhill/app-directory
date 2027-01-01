@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, test } from "node:test";
 import Stripe from "stripe";
 
-import { cancelSubscription, chargeFacts, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, UNDER_LOCK, UNDER_LOCK_LONGEST_MS, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
+import { cancelSubscription, chargeFacts, releaseSchedule, dashboardUrl, invoiceFacts, planSubscriptionFacts, refundPayment, stripeAdapter, UNDER_LOCK, UNDER_LOCK_LONGEST_MS, stripeApi, subscriptionFacts } from "../src/lib/payments/stripe";
 
 const periodEnd = 1_830_000_000;
 const subscription = (fields: object = {}) =>
@@ -366,4 +366,19 @@ test("a pending change is released, a portal session opened and a product made",
     ["billingPortal.sessions.create", { customer: "cus_1", return_url: "https://pe-cc.example/org/billing" }],
     ["products.create", { name: "PE-CC Team", metadata: { app: "pecc", tier: "team", role: "base" } }],
   ]);
+});
+
+test("releasing a schedule already released counts as done, and only then", async () => {
+  const invalid = new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", message: "already released" });
+  const stripe = (failure: Error | null, status: string) => ({
+    subscriptionSchedules: {
+      release: async () => { if (failure) throw failure; },
+      retrieve: async () => ({ status }),
+    },
+  }) as unknown as Stripe;
+  await releaseSchedule(stripe(null, "active"), "sub_sched_1");
+  for (const status of ["released", "canceled", "completed"]) await releaseSchedule(stripe(invalid, status), "sub_sched_1");
+  await assert.rejects(releaseSchedule(stripe(invalid, "active"), "sub_sched_1"), (err) => err === invalid);
+  const offline = new Stripe.errors.StripeConnectionError({ message: "offline" } as never);
+  await assert.rejects(releaseSchedule(stripe(offline, "released"), "sub_sched_1"), (err) => err === offline);
 });

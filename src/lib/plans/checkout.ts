@@ -61,7 +61,7 @@ export function planCheckoutParams(
 }
 
 /** Only back to the app itself: exactly its origin. */
-function isOwnAddress(app: AppInfo, address: string): boolean {
+export function isOwnAddress(app: AppInfo, address: string): boolean {
   const origin = planEnv("PLAN_APP_ORIGIN", app.slug);
   return !!origin && URL.canParse(address) && new URL(address).origin === origin;
 }
