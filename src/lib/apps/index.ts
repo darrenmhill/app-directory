@@ -1,3 +1,10 @@
+/**
+ * What a licence renews at: the full price on the day it was bought, the app's price at the
+ * time, or whichever of them is lower. See payments/renewal-price.ts.
+ */
+export const RENEWAL_PRICES = ["bought", "current", "lower"] as const;
+export type RenewalPrice = (typeof RENEWAL_PRICES)[number];
+
 /** What an app is sold for. The admin panel can change these; `withTerms` has the current ones. */
 export interface Terms {
   /** For one licence, in pence; null until it is decided. */
@@ -8,6 +15,8 @@ export interface Terms {
   licenceDays: number;
   /** Computers one licence works on at a time. */
   maxDevices: number;
+  /** "bought" unless set. */
+  renewalPrice?: RenewalPrice;
 }
 
 /**

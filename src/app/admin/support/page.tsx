@@ -32,6 +32,7 @@ export default function MessagesPage() {
     setError("");
     try {
       await adminFetch(`/api/admin/support/${m.id}`, method, body);
+      window.dispatchEvent(new Event("support-changed"));
       await load();
     } catch (e) {
       setError((e as Error).message);

@@ -18,7 +18,7 @@
 import Stripe from "stripe";
 
 export type Renewal = "active" | "cancelling" | "past_due" | "ended";
-export interface SubscriptionFacts { id: string; customerId: string; app: string | null; /** The hash of the secret that the buyer's browser keeps. */ claim: string | null; /** Whose code was used, and their share of the first payment. */ partner: { id: string; sharePence: number } | null; /** The offer that was used. */ offer: string | null; /** Which of the offer's places. */ place: string | null; email: string; renewal: Renewal; periodEnd: Date }
+export interface SubscriptionFacts { id: string; customerId: string; app: string | null; /** The hash of the secret that the buyer's browser keeps. */ claim: string | null; /** Whose code was used, and their share of the first payment. */ partner: { id: string; sharePence: number } | null; /** The offer that was used. */ offer: string | null; /** Which of the offer's places. */ place: string | null; email: string; renewal: Renewal; periodEnd: Date; /** What it renews at before VAT, and how long that pays for. Null if it can't be read. */ pricePence: number | null; periodDays: number | null }
 export interface InvoiceFacts { id: string; subscriptionId: string | null; paymentIntentId: string | null; chargeId: string | null; email: string; amountPence: number; taxPence: number; country: string; currency: string; kind: PaymentKind; periodEnd: Date; refundedPence: number }
 export interface ChargeFacts { id: string; paymentIntentId: string | null; amountPence: number; refundedPence: number }
 export interface TaxQuote { taxPence: number; ratePercent: number }
@@ -80,6 +80,8 @@ export interface StripeApi {
   /** What the charge is now, refunds included. */
   charge(id: string): Promise<ChargeFacts>;
   stopRenewal(subscriptionId: string): Promise<void>;
+  /** From the next renewal on, before VAT. Nothing is charged or paid back now. */
+  setRenewalPrice(subscriptionId: string, pence: number): Promise<void>;
   cancelNow(subscriptionId: string, options?: CallOptions): Promise<void>;
   planSubscription(id: string): Promise<PlanSubscriptionFacts>;
   /** Changes the plan at once and charges the difference pro rata now; fails if it can't be paid. Two requests, each with `UNDER_LOCK`. */
@@ -113,6 +115,13 @@ function renewalOf(s: Stripe.Subscription): Renewal {
   return s.cancel_at_period_end || s.cancel_at ? "cancelling" : "active";
 }
 
+/** A licence has one item. Of anything else no price is read, and none is changed. */
+function licencePrice(s: Stripe.Subscription): { pricePence: number | null; periodDays: number | null } {
+  const price = s.items.data.length === 1 ? s.items.data[0].price : null, every = price?.recurring;
+  const days = every?.interval === "year" ? 365 * every.interval_count : every?.interval === "day" ? every.interval_count : null;
+  return { pricePence: price?.unit_amount ?? null, periodDays: days };
+}
+
 /** The email is only there when the customer was expanded. */
 export function subscriptionFacts(s: Stripe.Subscription): SubscriptionFacts {
   return {
@@ -126,6 +135,7 @@ export function subscriptionFacts(s: Stripe.Subscription): SubscriptionFacts {
     email: (typeof s.customer === "object" && "email" in s.customer && s.customer.email) || "",
     renewal: renewalOf(s),
     periodEnd: date(Math.max(...s.items.data.map((item) => item.current_period_end))),
+    ...licencePrice(s),
   };
 }
 
@@ -352,6 +362,27 @@ export function stripeAdapter(stripe: Stripe, webhookSecret: string): StripeApi 
 
     async stopRenewal(subscriptionId) {
       await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+    },
+
+    async setRenewalPrice(subscriptionId, pence) {
+      const { items } = await stripe.subscriptions.retrieve(subscriptionId);
+      const [item, ...others] = items.data, every = item?.price.recurring;
+      if (!every || others.length) throw new Error("This subscription isn't a licence's");
+      // The same length, so the day it renews stays.
+      await stripe.subscriptions.update(subscriptionId, {
+        items: [{
+          id: item.id,
+          quantity: item.quantity,
+          price_data: {
+            currency: item.price.currency,
+            product: idOf(item.price.product)!,
+            unit_amount: pence,
+            recurring: { interval: every.interval, interval_count: every.interval_count },
+            tax_behavior: "exclusive",
+          },
+        }],
+        proration_behavior: "none",
+      });
     },
 
     cancelNow: (subscriptionId, options) => cancelSubscription(stripe, subscriptionId, options),

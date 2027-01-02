@@ -15,17 +15,18 @@ import { chargeFacts, type ChargeFacts, type Renewal, type StripeApi, type Subsc
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === "string" ? value : (value?.id ?? null));
 
-async function setRenewal(subscriptionId: string, renewal: Renewal) {
+async function setRenewal(subscriptionId: string, renewal: Renewal, sub?: SubscriptionFacts) {
   await prisma.licence.updateMany({
     where: { stripeSubscriptionId: subscriptionId, OR: [{ renewal: null }, { renewal: { not: "ended" } }] },
-    data: { renewal },
+    data: { renewal, ...(sub && sub.pricePence !== null && sub.periodDays !== null ? { renewalPence: sub.pricePence, renewalDays: sub.periodDays } : {}) },
   });
 }
 
 /** For events about a licence that exists. Asks Stripe, as the event may be an old one. */
 async function refreshRenewal(subscriptionId: string | null, api: StripeApi) {
   if (!subscriptionId || !(await prisma.licence.count({ where: { stripeSubscriptionId: subscriptionId } }))) return;
-  await setRenewal(subscriptionId, (await api.subscription(subscriptionId)).renewal);
+  const sub = await api.subscription(subscriptionId);
+  await setRenewal(subscriptionId, sub.renewal, sub);
 }
 
 /**
@@ -39,11 +40,11 @@ async function ensureLicence(sub: SubscriptionFacts & { app: string }, email: st
     // The first time, the paid period replaces the length a new licence starts with.
     await prisma.licence.updateMany({
       where: { id, stripeSubscriptionId: null },
-      data: { stripeSubscriptionId: sub.id, stripeCustomerId: sub.customerId, expiresAt: until, renewsAt: paidTo },
+      data: { stripeSubscriptionId: sub.id, stripeCustomerId: sub.customerId, expiresAt: until, renewsAt: paidTo, boughtPence: sub.pricePence },
     });
     await prisma.licence.updateMany({ where: { id, expiresAt: { lt: until } }, data: { expiresAt: until } });
     await prisma.licence.updateMany({ where: { id, OR: [{ renewsAt: null }, { renewsAt: { lt: paidTo } }] }, data: { renewsAt: paidTo } });
-    await setRenewal(sub.id, sub.renewal);
+    await setRenewal(sub.id, sub.renewal, sub);
   } finally {
     // The key is only known now, so it is sent even if the lines above failed.
     if (key) {

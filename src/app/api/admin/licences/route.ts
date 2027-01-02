@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { findLicenceApp } from "@/lib/apps";
+import { findLicenceApp, licenceApps } from "@/lib/apps";
+import { withTerms } from "@/lib/apps/terms";
 import { verifyAdmin } from "@/lib/auth";
 import { issue } from "@/lib/licensing";
 import { tidyKey } from "@/lib/licensing/keys";
+import { nextPrice } from "@/lib/payments/renewal-price";
 import { prisma } from "@/lib/prisma";
 
 const order = z.object({
@@ -31,7 +33,11 @@ export async function GET(request: NextRequest) {
     omit: { keyHash: true },
     include: { activations: { orderBy: { lastSeen: "desc" } }, _count: { select: { moves: true } } },
   });
-  return NextResponse.json(licences);
+  const terms = new Map(await Promise.all(licenceApps().map(async (a) => [a.slug, await withTerms(a)] as const)));
+  return NextResponse.json(licences.map((l) => {
+    const of = terms.get(l.app);
+    return { ...l, nextPrice: of ? nextPrice(l, of) : null };
+  }));
 }
 
 export async function POST(request: NextRequest) {

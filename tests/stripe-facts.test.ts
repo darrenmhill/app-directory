@@ -34,6 +34,7 @@ test("a subscription is read into the facts the site keeps", () => {
     email: "a@example.com",
     renewal: "active",
     periodEnd: new Date(periodEnd * 1000),
+    pricePence: null, periodDays: null,
   });
   assert.equal(subscriptionFacts(subscription({ metadata: {} })).app, null);
   // Only what checkout puts there: the hash of a token.
@@ -401,4 +402,25 @@ test("releasing a schedule already released counts as done, and only then", asyn
   await assert.rejects(releaseSchedule(stripe(invalid, "active"), "sub_sched_1"), (err) => err === invalid);
   const offline = new Stripe.errors.StripeConnectionError({ message: "offline" } as never);
   await assert.rejects(releaseSchedule(stripe(offline, "released"), "sub_sched_1"), (err) => err === offline);
+});
+
+const licenceItem = { id: "si_1", quantity: 1, current_period_end: periodEnd, price: { currency: "gbp", unit_amount: 2500, product: "prod_1", recurring: { interval: "year", interval_count: 1 } } };
+
+test("a licence's price is read, and how long it pays for", () => {
+  const read = (...data: object[]) => { const { pricePence, periodDays } = subscriptionFacts(subscription({ items: { data } })); return [pricePence, periodDays]; };
+  assert.deepEqual(read(licenceItem), [2500, 365]);
+  assert.deepEqual(read({ ...licenceItem, price: { ...licenceItem.price, recurring: { interval: "day", interval_count: 90 } } }), [2500, 90]);
+  assert.deepEqual(read(licenceItem, licenceItem), [null, null]);
+});
+
+test("a new renewal price replaces the old one, keeps the length and charges nothing now", async () => {
+  const { api, sent } = recorder({ subscription: subscription({ items: { data: [licenceItem] } }) });
+  await api.setRenewalPrice("sub_1", 3000);
+  assert.deepEqual(sent[1], ["subscriptions.update", "sub_1", {
+    items: [{ id: "si_1", quantity: 1, price_data: { currency: "gbp", product: "prod_1", unit_amount: 3000, recurring: { interval: "year", interval_count: 1 }, tax_behavior: "exclusive" } }],
+    proration_behavior: "none",
+  }]);
+  const two = recorder({ subscription: subscription({ items: { data: [licenceItem, licenceItem] } }) });
+  await assert.rejects(two.api.setRenewalPrice("sub_1", 3000));
+  assert.equal(two.sent.length, 1);
 });

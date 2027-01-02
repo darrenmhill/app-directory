@@ -68,7 +68,7 @@ export default function AdminMessagesPage() {
 
       {!messages && !error && <p className="text-gray-500">Loading...</p>}
       {messages?.length === 0 && (
-        <p className="text-gray-500">No messages yet. They&rsquo;ll appear here when someone uses the contact form.</p>
+        <p className="text-gray-500">No messages yet. They&rsquo;ll appear here when someone uses the contact form. Support questions and problem reports from the apps are under Support.</p>
       )}
 
       <ul className="space-y-4">

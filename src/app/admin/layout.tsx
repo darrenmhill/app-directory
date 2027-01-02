@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { NoDownloadWarning } from "@/components/no-download-warning";
+import { OpenReports } from "@/components/open-reports";
 
 export default function AdminLayout({
   children,
@@ -56,6 +57,7 @@ export default function AdminLayout({
                 className={`text-sm transition-colors hover:text-accent ${pathname === href ? "text-white" : "text-white/60"}`}
               >
                 {title}
+                {title === "Support" && <OpenReports />}
               </Link>
             ))}
             <Link

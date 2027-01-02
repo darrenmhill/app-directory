@@ -8,6 +8,7 @@ import { addressKey } from "@/lib/client-ip";
 import { tryCode } from "@/lib/payments/codes";
 import { recurringFor } from "@/lib/payments/interval";
 import { stripeApi } from "@/lib/payments/stripe";
+import { renewalPromise } from "@/lib/payments/renewal-price";
 import { CountryPrice } from "../country-price";
 import { pageMetadata } from "../metadata";
 import { MOVES } from "@/lib/licensing";
@@ -24,7 +25,7 @@ const problems: Record<string, string> = {
 
 export default async function BuyPage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; problem?: string | string[]; code?: string | string[] }> }) {
   const app = await withTerms(apps.inziteaudio), price = priceText(app.pricePence), term = length(app.licenceDays);
-  const recurring = recurringFor(app.licenceDays);
+  const recurring = recurringFor(app.licenceDays), promise = renewalPromise(app.renewalPrice ?? "bought").buy;
   const onSale = stripeApi() !== null && recurring !== null && isSellable(app);
   const { country, problem: sentBack, code: typed } = await searchParams;
   const tried = onSale && typed ? await tryCode(typed, app, addressKey((await headers()).get("x-real-ip") ?? "")) : null;
@@ -58,7 +59,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
           {/* Here and not at the top, as applying a code scrolls to #buy. */}
           {problem === "code" && <p role="alert" className="mt-3 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems.code}</p>}
           <p className="mt-6 leading-relaxed text-(--ia-soft)">
-            {code && !code.renews ? `Ends after ${term}. It doesn’t renew, and nothing more is charged.` : <>Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} at {code?.coupon ? "the full price" : "this price"} until you cancel. You can cancel at any time.</>}
+            {code && !code.renews ? `Ends after ${term}. It doesn’t renew, and nothing more is charged.` : <>Renews every {recurring.interval === "year" ? "year" : recurring.interval_count === 1 ? "day" : `${recurring.interval_count} days`} {code?.coupon ? promise.replace("this price", "the full price") : promise} until you cancel. We never raise your renewal price without an email at least 30 days before. You can cancel at any time.</>}
           </p>
           <form method="post" action={`/api/apps/${app.slug}/checkout`} className="mt-4">
             {code && <input type="hidden" name="code" value={code.code} />}

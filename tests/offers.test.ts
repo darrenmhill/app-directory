@@ -69,7 +69,7 @@ const buy = async (code: string) => {
 const mails: string[] = [];
 const pay = async (offer: string | null, kind: "new" | "renewal" = "new", id = "in_1", place: string | null = null) => {
   const api = fakeStripe({
-      subscription: async () => ({ id: "sub_1", customerId: "cus_1", app: app.slug, claim: null, partner: null, offer, place, email: "friend@example.com", renewal: "active", periodEnd: new Date("2028-01-01") }),
+      subscription: async () => ({ id: "sub_1", customerId: "cus_1", app: app.slug, claim: null, partner: null, offer, place, email: "friend@example.com", renewal: "active", periodEnd: new Date("2028-01-01"), pricePence: 999, periodDays: 365 }),
       invoice: async () => ({ id, subscriptionId: "sub_1", paymentIntentId: null, chargeId: null, email: "friend@example.com", amountPence: 100, taxPence: 17, country: "GB", currency: "gbp", kind, periodEnd: new Date("2028-01-01"), refundedPence: 0 }),
   });
   mails.length = 0;

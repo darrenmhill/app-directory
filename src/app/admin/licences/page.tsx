@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { apps, licenceApps } from "@/lib/apps";
+import { apps, licenceApps, priceText } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 import { KeyLinkCard, type NewLink } from "@/components/key-link-card";
 
 interface Activation { id: string; device: string; appVersion: string; firstSeen: string; lastSeen: string }
-interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; getsBetas: boolean; reference: string | null; stripeSubscriptionId: string | null; renewal: string | null; renewsAt: string | null; note: string; createdAt: string; activations: Activation[]; _count: { moves: number } }
+interface Licence { id: string; app: string; keyEnd: string; email: string; name: string; expiresAt: string; maxDevices: number; isRevoked: boolean; getsBetas: boolean; reference: string | null; stripeSubscriptionId: string | null; renewal: string | null; renewsAt: string | null; nextPrice: { pence: number; needsEmail: boolean } | null; priceError: string; note: string; createdAt: string; activations: Activation[]; _count: { moves: number } }
 interface Overview { slug: string; name: string; licences: number; ending: number; trials: number; newTrials: number; open: number }
 
 const input = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent";
@@ -22,7 +22,7 @@ function status(l: Licence, now: number): [string, string] {
 
 function renewalText(l: Licence): string {
   switch (l.renewal) {
-    case "active": return l.renewsAt ? `Renews ${day(l.renewsAt)}` : "Renews";
+    case "active": return `Renews${l.renewsAt ? ` ${day(l.renewsAt)}` : ""}${l.nextPrice ? ` at ${priceText(l.nextPrice.pence)} before VAT${l.nextPrice.needsEmail ? ", once emailed" : ""}` : ""}`;
     case "cancelling": return `Cancelled, ends ${day(l.expiresAt)}`;
     case "past_due": return "Payment failing";
     case "ended": return "Ended";
@@ -163,6 +163,7 @@ export default function LicencesPage() {
                 {isOpen && (
                   <div className="space-y-4 bg-gray-50 px-5 py-4 text-sm text-gray-700">
                     <p>Made {day(l.createdAt)}{l.reference ? `, payment ${l.reference}` : ", by hand"}{l.note ? `. ${l.note}` : ""}</p>
+                    {l.priceError && <p role="alert" className="text-red-700">The renewal price isn’t settled: {l.priceError}. It is tried again every hour, and a rise waits for its email.</p>}
                     {l.activations.length === 0 ? <p>Not used on any Mac yet.</p> : (
                       <ul className="space-y-2">
                         {l.activations.map((a) => (

@@ -1,15 +1,16 @@
 import { prisma } from "@/lib/prisma";
-import type { AppInfo, Terms } from ".";
+import { RENEWAL_PRICES, type AppInfo, type Terms } from ".";
 
 /** The app with its terms as they are now: those set in the admin panel, or else those it came with. */
 export async function withTerms(app: AppInfo): Promise<AppInfo> {
   const set = await prisma.appTerms.findUnique({ where: { app: app.slug } });
-  if (!set) return app;
+  if (!set) return { ...app, renewalPrice: "bought" };
   const { pricePence, trialDays, licenceDays, maxDevices } = set;
-  return { ...app, pricePence, trialDays, licenceDays, maxDevices };
+  const renewalPrice = RENEWAL_PRICES.find((r) => r === set.renewalPrice) ?? "bought";
+  return { ...app, pricePence, trialDays, licenceDays, maxDevices, renewalPrice };
 }
 
-/** For new trials and licences. Those that exist stay as they are, unless `lengthenTrials` is used too. */
+/** For new trials and licences. Those that exist stay as they are, unless `lengthenTrials` is used too, or the renewal price follows the app's. Without a renewal price the one set before stays. */
 export async function setTerms(app: string, terms: Terms) {
   await prisma.appTerms.upsert({ where: { app }, create: { app, ...terms }, update: terms });
 }

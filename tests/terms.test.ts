@@ -19,7 +19,7 @@ beforeEach(async () => {
 after(() => prisma.$disconnect());
 
 test("an app has the terms it came with until others are set", async () => {
-  assert.deepEqual(await withTerms(app), app);
+  assert.deepEqual(await withTerms(app), { ...app, renewalPrice: "bought" });
   await setTerms(app.slug, { pricePence: 1450, trialDays: 14, licenceDays: 30, maxDevices: 3 });
   const now = await withTerms(app);
   assert.deepEqual([now.pricePence, now.trialDays, now.licenceDays, now.maxDevices, now.name], [1450, 14, 30, 3, "InziteAudio"]);
