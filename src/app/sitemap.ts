@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
 import { appOnHost, appUrl, licenceApps, type AppInfo } from "@/lib/apps";
+import { filmed, films } from "@/app/apps/inziteaudio/films";
 import { planPages } from "@/lib/plans/legal";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/site";
@@ -100,9 +101,12 @@ function countsharpPages(origin: string): MetadataRoute.Sitemap {
 
 // Apps with downloads and licences here, from src/lib/apps
 function appPages(app: AppInfo): MetadataRoute.Sitemap {
+  const file = (name: string) => new URL(`/apps/${app.slug}/${name}`, appUrl(app)).href;
+  const shown: Record<string, (typeof films)[keyof typeof films][]> = app.slug === "inziteaudio" ? { "": [films.tuning, films.karaoke], "/karaoke": [films.karaoke] } : {};
   return ["", "/karaoke", "/buy", "/support", "/terms", "/privacy"].map((page) => ({
     url: appUrl(app) + page,
     changeFrequency: "monthly",
     priority: page === "/karaoke" || !page ? 0.8 : 0.4,
+    ...(shown[page] ? { videos: shown[page].map((f) => ({ title: f.name, thumbnail_loc: file(f.poster), description: f.text, content_loc: file(f.file), duration: f.seconds, publication_date: filmed })) } : {}),
   }));
 }

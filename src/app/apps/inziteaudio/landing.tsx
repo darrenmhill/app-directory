@@ -8,16 +8,17 @@ import { jsonForScript } from "@/lib/json-script";
 import { currentVersion } from "@/lib/releases";
 import { CountryPrice } from "./country-price";
 import { DownloadButton } from "./download-button";
-import band from "./pictures/band.png";
-import bandLight from "./pictures/band-light.png";
-import dashboard from "./pictures/dashboard.png";
-import dashboardLight from "./pictures/dashboard-light.png";
-import mixer from "./pictures/mixer.png";
-import mixerLight from "./pictures/mixer-light.png";
-import sing from "./pictures/sing.png";
-import singLight from "./pictures/sing-light.png";
-import songs from "./pictures/songs.png";
-import songsLight from "./pictures/songs-light.png";
+import { filmed, films } from "./films";
+import band from "./pictures/band.webp";
+import bandLight from "./pictures/band-light.webp";
+import dashboard from "./pictures/dashboard.webp";
+import dashboardLight from "./pictures/dashboard-light.webp";
+import mixer from "./pictures/mixer.webp";
+import mixerLight from "./pictures/mixer-light.webp";
+import sing from "./pictures/sing.webp";
+import singLight from "./pictures/sing-light.webp";
+import songs from "./pictures/songs.webp";
+import songsLight from "./pictures/songs-light.webp";
 
 const pictures = {
   dashboard: { dark: dashboard, light: dashboardLight, alt: "The dashboard while a song plays: the source at 440 Hz, the output at 432 Hz, the key, the chords of each bar, the tempo and the spectrum" },
@@ -34,6 +35,8 @@ export interface Pitch {
   /** The picture for shared links, in public/apps/inziteaudio. */
   share: string;
   title: React.ReactNode;
+  /** What it is, in the words people search for. Above the title. */
+  what: string;
   intro: string;
   /** The first thing to see. */
   film: keyof typeof films;
@@ -45,21 +48,8 @@ export interface Pitch {
   chapters: { title: string; text: string; more?: [string, string]; note?: string; picture: Picture; namesModels?: boolean }[];
   features: [string, string][];
   questions: [string, string][];
-  other: { path: string; title: string; text: string };
+  other: { path: string; title: string; text: string; link: string };
 }
-
-const films = {
-  tuning: {
-    file: "tuning-2.mp4", poster: "tuning-2.jpg", seconds: 40, name: "InziteAudio: your music at 432 Hz",
-    text: "The converter is switched on, off and on again: 440 Hz becomes 432 Hz. Then the mixer: the AI Mixer plays the voice on its own, and then the instrumental.",
-    credit: "Filmed in InziteAudio. The sound is what you would hear. The song was made with AI.",
-  },
-  karaoke: {
-    file: "karaoke-2.mp4", poster: "karaoke-2.jpg", seconds: 48, name: "Karaoke with InziteAudio",
-    text: "A cartoon band plays the intro, the words light up as they are sung, the voice is heard on its own and then the instrumental. Someone takes over at the microphone, first with simple notes and then with a detailed curve, and gets a score.",
-    credit: "Filmed in InziteAudio. The song and its voice were made with AI, and so was the singing at the microphone.",
-  },
-};
 
 /** Loads nothing but its picture until it is played. */
 function Film({ film: { file, poster, text, credit } }: { film: (typeof films)[keyof typeof films] }) {
@@ -135,7 +125,10 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
     "@graph": [
       {
         "@type": "SoftwareApplication",
+        // The same app on both pages
+        "@id": `${appUrl(app)}#app`,
         name: app.name,
+        alternateName: pitch.what,
         description: pitch.intro,
         applicationCategory: "MultimediaApplication",
         operatingSystem: "macOS 14.2 or later",
@@ -154,16 +147,21 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
           },
         }),
       },
-      ...shown.map(({ file: film, poster, seconds, name, text }) => ({ "@type": "VideoObject", name, description: text, thumbnailUrl: file(poster), contentUrl: file(film), uploadDate: "2027-01-02", duration: `PT${seconds}S` })),
+      ...shown.map(({ file: film, poster, seconds, name, text }) => ({ "@type": "VideoObject", name, description: text, thumbnailUrl: file(poster), contentUrl: file(film), uploadDate: filmed, duration: `PT${seconds}S` })),
+      // What search engines call the site. Only an address of its own can have a name.
+      ...(app.host && !pitch.path ? [{ "@type": "WebSite", name: app.name, url: `${appUrl(app)}/`, publisher }] : []),
+      ...(pitch.path ? [{ "@type": "BreadcrumbList", itemListElement: [[app.name, appUrl(app)], [pitch.what, page]].map(([name, item], i) => ({ "@type": "ListItem", position: i + 1, name, item })) }] : []),
       { "@type": "FAQPage", mainEntity: questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
     ],
   };
   return (
     <main>
+      {/* The largest thing at the top of the page. React puts it in the head. */}
+      <link rel="preload" as="image" href={`/apps/${app.slug}/${films[pitch.film].poster}`} fetchPriority="high" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
 
       <section className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:pt-16">
-        <h1 className="max-w-4xl text-balance text-5xl font-bold leading-[1.03] tracking-tight sm:text-7xl">{pitch.title}</h1>
+        <h1 className="max-w-4xl text-balance text-5xl font-bold leading-[1.03] tracking-tight sm:text-7xl"><span className="mb-4 block text-lg font-semibold tracking-normal text-(--ia-accent) sm:text-xl">{pitch.what}</span> {pitch.title}</h1>
         <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-(--ia-soft) sm:text-xl">{pitch.intro}</p>
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
           <DownloadButton app={app} />
@@ -241,7 +239,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
           <h2 className="text-2xl font-bold tracking-tight">{pitch.other.title}</h2>
           <p className="mt-2 leading-relaxed text-(--ia-soft)">{pitch.other.text}</p>
         </div>
-        <Link href={`${home}${pitch.other.path}` || "/"} className="rounded-full border border-(--ia-line-strong) px-6 py-3 font-semibold hover:border-(--ia-text) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">Take a look</Link>
+        <Link href={`${home}${pitch.other.path}` || "/"} className="rounded-full border border-(--ia-line-strong) px-6 py-3 font-semibold hover:border-(--ia-text) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">{pitch.other.link}</Link>
       </section>
 
       <section id="specs" className="scroll-mt-8 bg-(--ia-band)">

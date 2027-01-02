@@ -4,8 +4,8 @@ import { landingMetadata } from "./metadata";
 
 export const generateMetadata = () =>
   landingMetadata({
-    title: "InziteAudio: 440 Hz to 432 Hz converter for Mac, live",
-    about: "Hear Spotify, Apple Music and everything else on your Mac at 432 Hz as it plays, without changing its speed.",
+    title: "432 Hz converter for Mac, live with Spotify | InziteAudio",
+    about: "Convert 440 Hz to 432 Hz in real time on your Mac. Works with Spotify, Apple Music, YouTube and any other app, at the same speed.",
     path: pitch.path,
     share: pitch.share,
     shareAlt: "InziteAudio: your music at 432 Hz, live",
@@ -16,6 +16,7 @@ export const generateMetadata = () =>
 const pitch: Pitch = {
   path: "",
   share: "share-tuning.jpg",
+  what: "440 Hz to 432 Hz converter for Mac",
   title: <>Your music, retuned to <span className="whitespace-nowrap text-(--ia-accent)">432 Hz</span>. Live.</>,
   intro: "InziteAudio sits between your apps and your speakers and gently lowers the pitch of whatever is playing. Spotify, Safari, your own files. Same song, same speed, new tuning.",
   film: "tuning",
@@ -59,10 +60,13 @@ const pitch: Pitch = {
     ["Shortcuts", "Keyboard shortcuts that work in every app, and links for Apple Shortcuts."],
   ],
   questions: [
+    ["How do I play Spotify at 432 Hz on a Mac?", "Tick Spotify in InziteAudio and press play. It finds the tuning of each song and lowers it to 432 Hz on the way to your speakers. Nothing changes in Spotify, and the speed stays the same. Apple Music works in the same way."],
+    ["Does it work with YouTube and other websites?", "Yes. Tick your browser, or switch on the whole Mac. For video, choose the shorter delay for that app, so that the sound stays closer to the picture."],
+    ["Can it convert MP3 files from 440 Hz to 432 Hz?", "Yes. Drop in tracks or whole folders. It reads the formats macOS reads, MP3 among them, and saves each as a copy in Apple Lossless or WAV."],
     ["Is 432 Hz better?", "That is for your ears to decide. Some people like the slightly lower, warmer sound. We don’t claim that it does anything for your health."],
     ["Does it change the files or my playlists?", "No. It works on the sound on its way to your speakers. Your own files are only ever copied, never changed."],
   ],
-  other: { path: "/karaoke", title: "Here to sing?", text: "The same app takes the singer out of a song while it plays, shows the words and scores how you sing." },
+  other: { path: "/karaoke", title: "Here to sing?", text: "The same app takes the singer out of a song while it plays, shows the words and scores how you sing.", link: "Karaoke for Mac" },
 };
 
 export default async function InziteAudioPage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {

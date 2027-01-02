@@ -4,8 +4,8 @@ import { landingMetadata } from "../metadata";
 
 export const generateMetadata = () =>
   landingMetadata({
-    title: "InziteAudio: karaoke and vocal remover for Mac, live",
-    about: "Take the vocals out of songs on your Mac while they play, sing with live lyrics and notes to hit, and get a score. With the songs you already have in Spotify or Apple Music.",
+    title: "Karaoke and vocal remover for Mac, live | InziteAudio",
+    about: "Remove the vocals from songs in Spotify, Apple Music or your browser as they play. Sing along with live lyrics, change the key and get a score.",
     path: pitch.path,
     share: pitch.share,
     shareAlt: "InziteAudio: take out the singer, take the mic",
@@ -16,6 +16,7 @@ export const generateMetadata = () =>
 const pitch: Pitch = {
   path: "/karaoke",
   share: "share-karaoke.jpg",
+  what: "Karaoke and live vocal remover for Mac",
   title: <>Take out the singer. <span className="text-(--ia-accent)">Take the mic.</span></>,
   intro: "InziteAudio fades the vocals out of the music on your Mac while it plays. No special karaoke versions to hunt for: play a song in Spotify, Apple Music or your browser, pull down one fader, and sing. New: live lyrics, the notes to hit, and a score at the end.",
   film: "karaoke",
@@ -79,12 +80,15 @@ const pitch: Pitch = {
     ["Shortcuts", "Keyboard shortcuts that work in every app, and links for Apple Shortcuts."],
   ],
   questions: [
+    ["How do I remove the vocals from a Spotify song on a Mac?", "Play the song in Spotify, switch on the AI Mixer in InziteAudio and pull down the vocals. The singer fades and the music goes on. It works on the sound while it plays, so you don’t need a file of the song, and nothing changes in Spotify."],
+    ["Does it work with YouTube?", "Yes. Taking out the voice and moving the key work with any app or browser that plays sound on your Mac. The sound then comes a little after the picture."],
+    ["Can I change the key of a song while it plays?", "Yes, by up to six semitones up or down. The speed stays the same."],
     ["Does it show the lyrics?", "Yes. It writes them down by listening, on your Mac, for songs in Spotify and Apple Music. They need macOS 26 or later. Some words will be wrong, and you can correct them. A song gets better each time it is played."],
     ["Does it need a microphone?", "Only for the score and to hear yourself through the speakers or headphones. Use headphones, so that the microphone hears you and not the song. It is off until you turn it on, and your voice is never saved or sent anywhere. Without one, just sing out loud."],
     ["Will the singer be gone completely?", "Often nearly, sometimes not. It depends on the song and the model. Strong echo on a voice can leave a trace."],
     ["May I use it in public?", "Your music service’s terms and the rights in each song still apply. InziteAudio doesn’t change those."],
   ],
-  other: { path: "", title: "Curious about 432 Hz?", text: "The same app retunes everything you hear from 440 Hz to 432 Hz, live and song by song." },
+  other: { path: "", title: "Curious about 432 Hz?", text: "The same app retunes everything you hear from 440 Hz to 432 Hz, live and song by song.", link: "432 Hz for Mac" },
 };
 
 export default async function KaraokePage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {

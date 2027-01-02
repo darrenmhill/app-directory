@@ -172,9 +172,10 @@ export function planRewrites({ path, slug }: AppInfo): Route[] {
 
 /**
  * How an app's pages are reached, for next.config.ts: under its path on this site or, as soon
- * as it has a `host`, only there, with everything else leading to it.
+ * as it has a `host`, only there, with everything else leading to it for good, so that search
+ * engines move what they know of the old address to the new one.
  */
-export function routes({ host, path, slug }: AppInfo): { rewrites: Route[]; redirects: (Route & { permanent: false })[] } {
+export function routes({ host, path, slug }: AppInfo): { rewrites: Route[]; redirects: (Route & { permanent: boolean })[] } {
   const inside = `/apps/${slug}`, permanent = false as const;
   if (!host) {
     return {
@@ -187,7 +188,7 @@ export function routes({ host, path, slug }: AppInfo): { rewrites: Route[]; redi
     rewrites: pages.map((page) => ({ source: page || "/", has: own, destination: inside + page })),
     redirects: pages.flatMap((page) => [
       { source: inside + page, has: own, destination: page || "/", permanent },
-      ...[inside, path].map((start) => ({ source: start + page, missing: own, destination: `https://${host}${page || "/"}`, permanent })),
+      ...[inside, path].map((start) => ({ source: start + page, missing: own, destination: `https://${host}${page || "/"}`, permanent: true })),
     ]),
   };
 }

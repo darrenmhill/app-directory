@@ -84,7 +84,8 @@ export function DownloadLink({ base, general, download, showsSteps, className, c
         className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-(--ia-line-strong) bg-(--ia-page) p-0 text-left text-base font-normal text-(--ia-text) backdrop:bg-black/60"
       >
         <div className="max-h-[calc(100dvh-3rem)] overflow-y-auto p-6 sm:p-8">
-          <h2 id="download-title" className="text-2xl font-bold tracking-tight">{hasAccepted ? "InziteAudio is downloading" : "Before you download"}</h2>
+          {/* Not a heading: it is in the page several times, and the first would come before the title */}
+          <p id="download-title" className="text-2xl font-bold tracking-tight">{hasAccepted ? "InziteAudio is downloading" : "Before you download"}</p>
           {hasAccepted ? (
             <>
               {showsSteps && <><p className="mt-2 leading-relaxed text-(--ia-soft)">This early version isn’t registered with Apple yet, so macOS blocks it until you say it may open. You do this once.</p><Steps /></>}
