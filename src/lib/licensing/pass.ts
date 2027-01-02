@@ -25,6 +25,9 @@ export interface Pass {
 const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
 const cache = new Map<string, KeyObject>();
 
+/** The public half that is built into the apps. Another private key would lock every customer out. */
+export const TRUSTED_KEY = "9Ed9fbtoFnan8Ppl3TPr/DpdyOsTCEgUl6R0lzI3erE=";
+
 /** LICENCE_PRIVATE_KEY: 32 random bytes in base64, made by `npm run licence-key`. */
 export function signingKey(secret = process.env.LICENCE_PRIVATE_KEY): KeyObject {
   if (!secret) throw new Error("LICENCE_PRIVATE_KEY environment variable is required");

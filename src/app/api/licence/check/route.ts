@@ -4,6 +4,7 @@ import { findLicenceApp } from "@/lib/apps";
 import { withTerms } from "@/lib/apps/terms";
 import { check } from "@/lib/licensing";
 import { getClientKey } from "@/lib/client-ip";
+import { reportTrouble } from "@/lib/health";
 import { readJson } from "@/lib/read-json";
 import { SlidingLimit } from "@/lib/sliding-limit";
 
@@ -26,7 +27,13 @@ export async function POST(request: NextRequest) {
   const read = await readJson(request, 4096), parsed = question.safeParse(read.ok ? read.body : null);
   const app = findLicenceApp(parsed.data?.app);
   if (!parsed.success || !app) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const answer = await check({ ...parsed.data, app: await withTerms(app) }, new Date(), () => newTrials.allow(visitor));
+  let answer;
+  try {
+    answer = await check({ ...parsed.data, app: await withTerms(app) }, new Date(), () => newTrials.allow(visitor));
+  } catch (e) {
+    reportTrouble("Licences can’t be checked", e);
+    return NextResponse.json({ error: "Try again later" }, { status: 503 });
+  }
   if (!answer) return NextResponse.json({ error: "Too many new trials" }, { status: 429 });
   return NextResponse.json(answer, { headers: { "Cache-Control": "no-store" } });
 }

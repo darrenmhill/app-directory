@@ -3,7 +3,7 @@ import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { after, beforeEach, test } from "node:test";
 
 import { apps } from "../src/lib/apps";
-import { check, issue, release, renew, replaceKey, OFFLINE_DAYS } from "../src/lib/licensing";
+import { check, issue, MOVES, release, renew, replaceKey, resetMoves, OFFLINE_DAYS } from "../src/lib/licensing";
 import { publicKey, signingKey } from "../src/lib/licensing/pass";
 import { prisma } from "../src/lib/prisma";
 
@@ -108,4 +108,28 @@ test("one address can't start trials without end, and trials that run go on", as
   assert.equal(await prisma.versionSeen.count({ where: { device: device(1) } }), 0);
   open((await check({ app, device: device(1), nonce }, start))!);
   open((await check({ app, device: device(1), nonce }, hours(1), no))!);
+});
+
+test("a licence moves to a few new computers a year, and back and forth as often as you like", async () => {
+  const { id, key } = await issue({ app: "inziteaudio", email: "a@example.com", maxDevices: 1, days: 800 }, start);
+  const move = async (n: number, at = start) => {
+    const answer = await check({ app, device: device(n), nonce, key: key! }, at);
+    await release(app, device(n), key!);
+    return "problem" in answer ? answer.problem : "ok";
+  };
+  for (let n = 0; n <= MOVES; n++) assert.equal(await move(n), "ok", String(n));
+  assert.equal(await move(99), "too-many-moves");
+  assert.equal(await move(0), "ok");
+  assert.equal(await move(99, days(366)), "ok");
+  for (let n = 100; n < 100 + MOVES; n++) assert.equal(await move(n, days(366)), "ok");
+  assert.equal(await move(200, days(366)), "too-many-moves");
+  await resetMoves(id);
+  assert.equal(await move(200, days(366)), "ok");
+});
+
+test("computers that used a licence before moves were counted stay", async () => {
+  const { id, key } = await issue({ app: "inziteaudio", email: "a@example.com" }, start);
+  await prisma.activation.create({ data: { licenceId: id, device: device(1) } });
+  open(await check({ app, device: device(1), nonce, key: key! }, start));
+  assert.equal(await prisma.move.count(), 0);
 });

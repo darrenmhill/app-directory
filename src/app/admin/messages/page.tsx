@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { adminFetch } from "@/lib/admin-fetch";
 
 interface Message {
   id: string;
@@ -17,6 +18,7 @@ export default function AdminMessagesPage() {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
+  const [test, setTest] = useState("");
 
   useEffect(() => {
     fetch("/api/admin/messages")
@@ -46,9 +48,20 @@ export default function AdminMessagesPage() {
     setTotal((prev) => prev - 1);
   }
 
+  async function testEmail() {
+    setTest("Sending…");
+    await adminFetch<{ to: string }>("/api/admin/test-email", "POST")
+      .then(({ to }) => setTest(`The mail server took it. Look for it at ${to}.`))
+      .catch((e: Error) => setTest(e.message));
+  }
+
   return (
     <div className="max-w-3xl">
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Messages</h1>
+      <div className="mb-6 flex flex-wrap items-center gap-3 text-sm text-gray-600">
+        <button disabled={test === "Sending…"} onClick={testEmail} className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">Send myself a test email</button>
+        <p role="status">{test}</p>
+      </div>
       <p role="alert" className="mb-4 text-sm text-red-600 empty:hidden">
         {error}
       </p>

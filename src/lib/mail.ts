@@ -1,9 +1,10 @@
 import nodemailer from "nodemailer";
 import type Mail from "nodemailer/lib/mailer";
 
-/** Sends to CONTACT_EMAIL, which is where answers come from, unless someone else is named. */
+/** Sends to CONTACT_EMAIL, which is where answers come from, unless someone else is named.
+ * MAIL_FROM is the sender, if it isn’t the name that signs in to the mail server. */
 export async function sendEmail(make: (address: { from: string; to: string }) => Mail.Options, to = process.env.CONTACT_EMAIL) {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, CONTACT_EMAIL } = process.env;
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM, CONTACT_EMAIL } = process.env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD || !CONTACT_EMAIL) {
     throw new Error("the SMTP_* and CONTACT_EMAIL variables aren't all set");
   }
@@ -24,5 +25,5 @@ export async function sendEmail(make: (address: { from: string; to: string }) =>
       disableFileAccess: true,
       disableUrlAccess: true,
     })
-    .sendMail(make({ from: SMTP_USER, to }));
+    .sendMail(make({ from: MAIL_FROM || SMTP_USER, to }));
 }

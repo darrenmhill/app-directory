@@ -9,8 +9,10 @@ import { seal, type Pass } from "./pass";
 const DAY = 24 * 3600 * 1000;
 /** How long a licensed app works without reaching the server. */
 export const OFFLINE_DAYS = 14;
+/** New computers a licence can go to in a year, beyond as many as it covers. Going back to an old one is free. */
+export const MOVES = 4;
 
-export type Problem = "unknown-key" | "other-app" | "revoked" | "expired" | "too-many-devices" | "trial-over";
+export type Problem = "unknown-key" | "other-app" | "revoked" | "expired" | "too-many-devices" | "too-many-moves" | "trial-over";
 
 export interface Question {
   app: AppInfo;
@@ -62,6 +64,13 @@ async function checkKey({ app, device, nonce, version = "" }: Question, key: str
       await db.activation.update({ where: { licenceId_device: { licenceId: licence.id, device } }, data: { lastSeen: now, appVersion: version } });
     } else {
       if (licence.activations.length >= licence.maxDevices) return { problem: "too-many-devices" };
+      // A year back is all that counts, so no more is kept.
+      await db.move.deleteMany({ where: { licenceId: licence.id, at: { lte: new Date(now.getTime() - 365 * DAY) } } });
+      const lately = await db.move.findMany({ where: { licenceId: licence.id }, select: { device: true } });
+      if (!lately.some((m) => m.device === device)) {
+        if (lately.length >= licence.maxDevices + MOVES) return { problem: "too-many-moves" };
+        await db.move.create({ data: { licenceId: licence.id, device, at: now } });
+      }
       await db.activation.create({ data: { licenceId: licence.id, device, appVersion: version, firstSeen: now, lastSeen: now } });
     }
     const until = seconds(licence.expiresAt);
@@ -133,6 +142,9 @@ export async function renew(id: string, days?: number, now = new Date()) {
   const app = findApp(licence.app), length = days ?? (app ? (await withTerms(app)).licenceDays : 365);
   return prisma.licence.update({ where: { id }, data: { expiresAt: new Date(from + length * DAY) } });
 }
+
+/** After a customer explained why they need more. */
+export const resetMoves = (id: string) => prisma.move.deleteMany({ where: { licenceId: id } });
 
 /** For a lost key. The old one stops working. */
 export async function replaceKey(id: string, db: Prisma.TransactionClient = prisma): Promise<string> {

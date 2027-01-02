@@ -11,6 +11,7 @@ const help: [string, React.ReactNode][] = [
   ["There is no sound, or nothing is converted", "Open System Settings, then Privacy & Security, then Screen & System Audio Recording, and switch on InziteAudio under System Audio Recording Only. If it is on already, switch it off and on again."],
   ["The tuning looks wrong", "Click Detect Again. If it stays wrong, correct it for that song under Tuning, and InziteAudio will remember."],
   ["The video is ahead of the sound", "Choose Shorter Delay, for Video, for that app under Tuning, and switch off the AI Mixer."],
+  ["My licence says it has moved to many new Macs", "To stop keys being passed around, a licence can go to only a few new Macs a year. Going back to one you used before is always fine. If you need more, write to us and we will help."],
   ["My key says it is in use on too many Macs", "On a Mac you no longer use it on, open Settings and click Free This Mac. If you don’t have that Mac any more, write to us."],
 ];
 

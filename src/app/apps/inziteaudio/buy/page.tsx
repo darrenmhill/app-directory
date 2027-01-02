@@ -10,6 +10,7 @@ import { recurringFor } from "@/lib/payments/interval";
 import { stripeApi } from "@/lib/payments/stripe";
 import { CountryPrice } from "../country-price";
 import { pageMetadata } from "../metadata";
+import { MOVES } from "@/lib/licensing";
 
 export const metadata = pageMetadata({ title: "Buy InziteAudio", description: "A licence for InziteAudio.", path: "/buy" });
 
@@ -35,7 +36,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
       <h1 className="text-5xl font-bold tracking-tight">InziteAudio for {term}</h1>
       <p className="mt-5 text-lg leading-relaxed text-(--ia-soft)">
         {/* On sale, the price with the buyer's VAT is below, and a second figure would only confuse. */}
-        One licence{price && !onSale ? ` costs ${price} and` : ""} is for InziteAudio on {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}, for {term}. You can move it to another Mac whenever you like. It works on real Macs with {app.requires}, not on virtual ones.
+        One licence{price && !onSale ? ` costs ${price} and` : ""} is for InziteAudio on {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}, for {term}. You can move it between your Macs whenever you like, and to {MOVES} more new ones a year. It works on real Macs with {app.requires}, not on virtual ones.
       </p>
       {typeof problem === "string" && problem !== "code" && Object.hasOwn(problems, problem) && (
         <p role="alert" className="mt-8 rounded-xl p-4 font-semibold ring-1 ring-(--ia-accent)">{problems[problem]}</p>

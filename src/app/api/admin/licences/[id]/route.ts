@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdmin } from "@/lib/auth";
-import { renew } from "@/lib/licensing";
+import { renew, resetMoves } from "@/lib/licensing";
 import { NO_LINKS, notify, reissueAndSend, revoke } from "@/lib/licensing/notices";
 import { actOnSubscription } from "@/lib/payments/admin";
 import { mailer } from "@/lib/payments/key-email";
@@ -15,6 +15,7 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("new-key") }),
   z.object({ action: z.literal("stop-renewal") }),
   z.object({ action: z.literal("cancel-now") }),
+  z.object({ action: z.literal("reset-moves") }),
   z.object({ action: z.literal("betas"), isOn: z.boolean() }),
   z.object({ action: z.literal("remove-device"), activation: z.string() }),
   z.object({
@@ -57,6 +58,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     case "betas":
       await prisma.licence.update({ where: { id }, data: { getsBetas: c.isOn } });
+      break;
+    case "reset-moves":
+      await resetMoves(id);
       break;
     case "remove-device":
       await prisma.activation.deleteMany({ where: { id: c.activation, licenceId: id } });

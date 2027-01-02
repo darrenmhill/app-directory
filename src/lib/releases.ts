@@ -1,8 +1,10 @@
 import { createHash, createPublicKey, verify } from "crypto";
 import { z } from "zod";
 import { apps, type AppInfo } from "@/lib/apps";
+import { getClientKey } from "@/lib/client-ip";
 import { countDownload, isDownload } from "@/lib/downloads";
 import { prisma } from "@/lib/prisma";
+import { SlidingLimit } from "@/lib/sliding-limit";
 
 export const MOST_BYTES = 9 * 1024 * 1024;
 
@@ -94,6 +96,13 @@ function fileOf(id: string, kind: "disk" | "archive"): Promise<Uint8Array<ArrayB
   file.catch(() => kept.delete(name));
   if (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value!);
   return file;
+}
+
+const often = new SlidingLimit(30, 3600_000);
+/** So many files an hour for each visitor. Asking only about one (HEAD) is free. */
+export function tooManyDownloads(request: Request): Response | null {
+  if (request.method === "HEAD" || often.allow(getClientKey(request))) return null;
+  return new Response("That was a lot of downloads. Please try again in an hour.", { status: 429, headers: { "Retry-After": "3600", "Cache-Control": "no-store" } });
 }
 
 /** The disk image of the newest version, or the archive of one version for an update. Counted for `request`. */

@@ -72,6 +72,7 @@ model Licence {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   activations Activation[]
+  moves       Move[]
 
   // These are only set for a licence bought through Stripe.
   stripeCustomerId     String?
@@ -230,6 +231,16 @@ model Activation {
   lastSeen   DateTime @default(now())
 
   @@unique([licenceId, device])
+}
+
+// Each computer a licence was put on in the last year, to notice a key that goes round.
+model Move {
+  licenceId String
+  licence   Licence  @relation(fields: [licenceId], references: [id], onDelete: Cascade)
+  device    String
+  at        DateTime @default(now())
+
+  @@id([licenceId, device])
 }
 
 // The free time each computer gets once for each app.

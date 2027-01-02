@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: "desc" },
     take: 200,
     omit: { keyHash: true },
-    include: { activations: { orderBy: { lastSeen: "desc" } } },
+    include: { activations: { orderBy: { lastSeen: "desc" } }, _count: { select: { moves: true } } },
   });
   return NextResponse.json(licences);
 }
