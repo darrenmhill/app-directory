@@ -91,7 +91,7 @@ const pitch: Pitch = {
   other: { path: "", title: "Curious about 432 Hz?", text: "The same app retunes everything you hear from 440 Hz to 432 Hz, live and song by song.", link: "432 Hz for Mac" },
 };
 
-export default async function KaraokePage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {
-  const { country } = await searchParams;
-  return <Landing pitch={pitch} query={typeof country === "string" ? country : undefined} />;
+export default async function KaraokePage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; code?: string | string[] }> }) {
+  const { country, code } = await searchParams;
+  return <Landing pitch={pitch} query={typeof country === "string" ? country : undefined} typed={code} />;
 }

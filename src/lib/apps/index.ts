@@ -23,6 +23,8 @@ export interface AppInfo extends Terms {
   path: string;
   /** Its own address, if it has one: everything then leads there. Add it to the Railway service first. */
   host?: string;
+  /** Its pages that a visitor may be sent to first, below its address. */
+  landings?: { name: string; page: string }[];
   tagline: string;
   version: string;
   requires: string;
@@ -51,6 +53,7 @@ export const apps: Record<string, AppInfo> = {
     kind: "licence",
     path: "/audio",
     host: "audio.inzite.com",
+    landings: [{ name: "432 Hz page", page: "" }, { name: "Karaoke page", page: "/karaoke" }],
     tagline: "Music on your Mac at 432 Hz, or without the singer",
     version: "1.0.4",
     lastOpenBuild: 105,
@@ -156,6 +159,15 @@ export const generalPage = (app: AppInfo, page: "/terms" | "/privacy") => (app.h
 
 /** Where its first page is, for links from elsewhere. */
 export const appUrl = (app: AppInfo) => (app.host ? `https://${app.host}` : `${SITE}${app.path}`);
+
+/** The links a code can be given out with: each of the app's landing pages, and straight to the price. */
+export const codeLinks = (app: AppInfo, code: string): [name: string, url: string][] => {
+  const query = `?code=${encodeURIComponent(code)}`;
+  return [
+    ...(app.landings ?? []).map(({ name, page }): [string, string] => [name, `${appUrl(app)}${page || (app.host ? "/" : "")}${query}`]),
+    ["Buy page", `${appUrl(app)}/buy${query}#buy`],
+  ];
+};
 
 interface Route { source: string; destination: string; has?: Host; missing?: Host }
 type Host = { type: "host"; value: string }[];

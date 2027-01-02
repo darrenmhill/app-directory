@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { findApp, priceText } from "@/lib/apps";
+import { codeLinks, findApp, priceText } from "@/lib/apps";
+import { CopyLink } from "../../admin/copy-link";
+import { partnerMetadata } from "../metadata";
 import { partnerByToken, statement, WAIT_DAYS } from "@/lib/payments/partners";
 import { PAYEE_COUNTRIES, refreshPayee } from "@/lib/payments/payout-setup";
 import { stripeApi } from "@/lib/payments/stripe";
@@ -8,7 +10,7 @@ import { stripeApi } from "@/lib/payments/stripe";
 export const dynamic = "force-dynamic";
 
 // The address is a secret, so kept out of search results. src/middleware.ts keeps it out of caches and referrers.
-export const metadata: Metadata = { title: { absolute: "Your partner page - Inzite" }, robots: { index: false, follow: false } };
+export const metadata: Metadata = partnerMetadata;
 
 const money = (pence: number) => (pence < 0 ? `−${priceText(-pence)}` : pence === 0 ? "£0" : priceText(pence));
 const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -27,6 +29,7 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
   const partner = await partnerByToken(token);
   if (!partner) notFound();
   const { sales, waitingPence, owedPence, paidPence, months } = await statement(partner.id), payee = await refreshPayee(partner, stripeApi());
+  const app = findApp(partner.app), links = app && partner.isActive ? codeLinks(app, partner.code) : [];
   const problem = typeof payout === "string" && Object.hasOwn(problems, payout) ? problems[payout] : null;
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-12">
@@ -37,6 +40,21 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
           <div key={title} className="rounded-xl bg-white p-4 text-gray-900 shadow-sm"><dt className="text-xs text-gray-600">{title}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd></div>
         ))}
       </dl>
+      {links.length > 0 && (
+        <section className="mt-8 rounded-xl bg-white p-5 text-gray-900 shadow-sm">
+          <h2 className="text-lg font-semibold">Your links</h2>
+          <p className="mt-2 text-sm">Each has your code in it. Choose the page that suits your audience.</p>
+          <ul className="mt-4 grid gap-3 text-sm">
+            {links.map(([name, url]) => (
+              <li key={name} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="w-32 font-semibold">{name}</span>
+                <a href={url} className="mr-auto break-all text-accent-dark underline underline-offset-4">{url}</a>
+                <CopyLink url={url}>Copy</CopyLink>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="mt-8 rounded-xl bg-white p-5 text-gray-900 shadow-sm">
         <h2 className="text-lg font-semibold">Getting paid</h2>
         {payee === "ready" ? (

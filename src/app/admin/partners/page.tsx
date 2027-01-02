@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/admin-fetch";
-import { apps, appUrl, licenceApps, priceText } from "@/lib/apps";
+import { apps, appUrl, codeLinks, licenceApps, priceText } from "@/lib/apps";
 import { CopyLink } from "../copy-link";
 import { DISCOUNTS } from "@/lib/payments/partner-terms";
 
@@ -104,7 +104,7 @@ export default function PartnersPage() {
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             {p.owedPence > 0 && <button className={small} onClick={() => window.confirm(`Have you paid ${p.name} ${money(p.owedPence)}? This only notes it. It sends no money.`) && send("PATCH", { action: "paid", id: p.id, pence: p.owedPence })}>Mark {money(p.owedPence)} as paid</button>}
-            {apps[p.app] && <CopyLink url={`${appUrl(apps[p.app])}/buy?code=${p.code}`}>{`Copy ${apps[p.app].name} link`}</CopyLink>}
+            {apps[p.app] && codeLinks(apps[p.app], p.code).map(([name, url]) => <CopyLink key={name} url={url}>{`Copy link: ${name}`}</CopyLink>)}
             <CopyLink url={`${new URL(appUrl(licenceApps()[0])).origin}/partner/${p.pageToken}`}>Copy link to their own page</CopyLink>
             <button className={small} onClick={() => window.confirm(`Make a new link for ${p.name}? Their old one stops working at once, so send them the new one.`) && send("PATCH", { action: "new-link", id: p.id })}>New link</button>
             <button className={small} onClick={() => setEditing(editing === p.id ? null : p.id)}>{editing === p.id ? "Cancel" : "Change terms"}</button>

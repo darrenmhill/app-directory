@@ -6,6 +6,7 @@ import { basePath } from "@/lib/apps/base";
 import { withTerms } from "@/lib/apps/terms";
 import { jsonForScript } from "@/lib/json-script";
 import { currentVersion } from "@/lib/releases";
+import { visitorsCode } from "./visitors-code";
 import { CountryPrice } from "./country-price";
 import { DownloadButton } from "./download-button";
 import { filmed, films } from "./films";
@@ -114,8 +115,9 @@ function ModelsNotice() {
   );
 }
 
-export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }) {
-  const app = await withTerms(apps.inziteaudio), home = await basePath(app);
+/** `typed`: a partner's code or an offer's, from the address. One that isn't known changes nothing here. */
+export async function Landing({ pitch, query, typed }: { pitch: Pitch; query?: string; typed?: string | string[] }) {
+  const app = await withTerms(apps.inziteaudio), home = await basePath(app), code = await visitorsCode(typed, app), kept = code ? `?code=${encodeURIComponent(code.code)}` : "";
   const price = app.pricePence === null ? null : (app.pricePence / 100).toFixed(2);
   const questions = [...pitch.questions, ...shared], page = appUrl(app) + pitch.path, file = (name: string) => new URL(`/apps/${app.slug}/${name}`, page).href;
   const publisher = { "@type": "Organization", name: "Inzite Ltd", url: "https://inzite.com" };
@@ -163,6 +165,11 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
       <section className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:pt-16">
         <h1 className="max-w-4xl text-balance text-5xl font-bold leading-[1.03] tracking-tight sm:text-7xl"><span className="mb-4 block text-lg font-semibold tracking-normal text-(--ia-accent) sm:text-xl">{pitch.what}</span> {pitch.title}</h1>
         <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-(--ia-soft) sm:text-xl">{pitch.intro}</p>
+        {code && (
+          <p role="status" className="mt-6 max-w-2xl rounded-xl border border-(--ia-accent) px-4 py-3 leading-relaxed">
+            Code <strong>{code.code}</strong>{code.firstPence < app.pricePence! ? ` takes ${Math.round(100 * (1 - code.firstPence / app.pricePence!))}% off your first payment` : " is noted"}. Try the app first if you like, and enter the code when you buy, or <Link href={`${home}/buy${kept}#buy`} className="text-(--ia-accent) underline underline-offset-4">buy now</Link>.
+          </p>
+        )}
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
           <DownloadButton app={app} />
           <p className="text-sm leading-relaxed text-(--ia-faint)">
@@ -189,7 +196,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
       {pitch.singing && (
         <section id="film" className="mx-auto max-w-6xl scroll-mt-8 px-5 pt-24">
           <h2 className="text-balance text-4xl font-bold tracking-tight">{pitch.singing.title}</h2>
-          <p className="mb-10 mt-5 max-w-2xl text-lg leading-relaxed text-(--ia-soft)">{pitch.singing.text} <Link href={`${home}/karaoke`} className="text-(--ia-accent) underline underline-offset-4">More about singing</Link></p>
+          <p className="mb-10 mt-5 max-w-2xl text-lg leading-relaxed text-(--ia-soft)">{pitch.singing.text} <Link href={`${home}/karaoke${kept}`} className="text-(--ia-accent) underline underline-offset-4">More about singing</Link></p>
           <Film film={films.karaoke} />
         </section>
       )}
@@ -239,7 +246,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
           <h2 className="text-2xl font-bold tracking-tight">{pitch.other.title}</h2>
           <p className="mt-2 leading-relaxed text-(--ia-soft)">{pitch.other.text}</p>
         </div>
-        <Link href={`${home}${pitch.other.path}` || "/"} className="rounded-full border border-(--ia-line-strong) px-6 py-3 font-semibold hover:border-(--ia-text) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">{pitch.other.link}</Link>
+        <Link href={`${home}${pitch.other.path}${kept}` || "/"} className="rounded-full border border-(--ia-line-strong) px-6 py-3 font-semibold hover:border-(--ia-text) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">{pitch.other.link}</Link>
       </section>
 
       <section id="specs" className="scroll-mt-8 bg-(--ia-band)">
@@ -263,10 +270,10 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
             <p className="mt-4 max-w-xl text-lg leading-relaxed">
               Nothing is held back in the trial, which starts when you first switch it on. After that, a licence for {length(app.licenceDays)} covers {app.maxDevices === 1 ? "one Mac" : `up to ${app.maxDevices} Macs`}.
             </p>
-            <CountryPrice app={app} query={query} />
+            <CountryPrice app={app} query={query} firstPence={code?.firstPence} renews={code?.renews} />
           </div>
           <div className="flex flex-col items-start gap-4 md:items-end">
-            <Link href={`${home}/buy`} className="rounded-full bg-[#0b222a] px-7 py-3.5 text-lg font-semibold text-white hover:bg-[#143a47] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0b222a]">Buy a licence</Link>
+            <Link href={code ? `${home}/buy${kept}#buy` : `${home}/buy`} className="rounded-full bg-[#0b222a] px-7 py-3.5 text-lg font-semibold text-white hover:bg-[#143a47] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0b222a]">Buy a licence</Link>
           </div>
         </div>
       </section>

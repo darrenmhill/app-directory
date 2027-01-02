@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appOnHost, apps, appUrl, routes } from "../src/lib/apps";
+import { appOnHost, apps, appUrl, codeLinks, routes } from "../src/lib/apps";
 
 const app = apps.inziteaudio, moved = { ...app, host: "audio.inzite.com" };
 
@@ -32,4 +32,13 @@ test("once it has one, everything leads there", () => {
 test("an app is known by its own address only", () => {
   assert.equal(appOnHost("AUDIO.inzite.com:443", [moved])?.slug, "inziteaudio");
   for (const host of ["audio.inzite.com.example.org", "localhost:3000", "", null]) assert.equal(appOnHost(host, [moved]), undefined);
+});
+
+test("a code can be given out with either landing page, or straight to the price", () => {
+  assert.deepEqual(codeLinks(moved, "RICHIE"), [
+    ["432 Hz page", "https://audio.inzite.com/?code=RICHIE"],
+    ["Karaoke page", "https://audio.inzite.com/karaoke?code=RICHIE"],
+    ["Buy page", "https://audio.inzite.com/buy?code=RICHIE#buy"],
+  ]);
+  assert.equal(codeLinks({ ...app, host: undefined }, "A B")[0][1], "https://apps.inzite.com/audio?code=A%20B");
 });

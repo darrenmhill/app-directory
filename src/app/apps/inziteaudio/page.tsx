@@ -69,7 +69,7 @@ const pitch: Pitch = {
   other: { path: "/karaoke", title: "Here to sing?", text: "The same app takes the singer out of a song while it plays, shows the words and scores how you sing.", link: "Karaoke for Mac" },
 };
 
-export default async function InziteAudioPage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {
-  const { country } = await searchParams;
-  return <Landing pitch={pitch} query={typeof country === "string" ? country : undefined} />;
+export default async function InziteAudioPage({ searchParams }: { searchParams: Promise<{ country?: string | string[]; code?: string | string[] }> }) {
+  const { country, code } = await searchParams;
+  return <Landing pitch={pitch} query={typeof country === "string" ? country : undefined} typed={code} />;
 }
