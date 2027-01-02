@@ -18,8 +18,7 @@ const pitch: Pitch = {
   share: "share-karaoke.jpg",
   title: <>Take out the singer. <span className="text-(--ia-accent)">Take the mic.</span></>,
   intro: "InziteAudio fades the vocals out of the music on your Mac while it plays. No special karaoke versions to hunt for: play a song in Spotify, Apple Music or your browser, pull down one fader, and sing. New: live lyrics, the notes to hit, and a score at the end.",
-  picture: "sing",
-  film: "first",
+  film: "karaoke",
   demo: {
     title: "Your turn to sing",
     text: "Press play, then choose Karaoke. The singing goes and the band plays on. Or pull the voice down halfway, for some company.",
@@ -40,6 +39,12 @@ const pitch: Pitch = {
       picture: "sing",
     },
     {
+      title: "Nobody singing? The band comes on",
+      text: "In a long instrumental, a live band takes the stage. Each player follows its own part of the music: when the drums stop, the drummer rests. A countdown tells you when to sing again.",
+      note: "The band needs one of the free AI models, which finds the instruments in the music.",
+      picture: "band",
+    },
+    {
       title: "Know what comes next",
       text: "See the key, the tempo and the chords while the song plays, bar by bar, with a light that flashes on the beat. Pick up a guitar and play along. Every song you hear is kept as a chart for the next time.",
       note: "Chords are worked out by listening. Expect a good sketch rather than a perfect score.",
@@ -49,7 +54,7 @@ const pitch: Pitch = {
       title: "Be the whole band, or miss one out",
       text: "The AI Mixer has a fader for each part. Drop the drums and play them yourself, solo the bass to learn the line, and add compression and reverb to the voice.",
       more: ["A mixing desk for the room", "Every app gets a strip with a fader, a ten-band equaliser, filters, balance and width. Keep a scene for the party and one for practice, and change over with one click."],
-      note: "With an AI model the sound is one to three seconds late, so pictures and lyrics in other apps run ahead of it.",
+      note: "With an AI model a song starts up to about ten seconds late while you sing, so that its words and notes are ready. Pictures and lyrics in other apps run ahead of it.",
       picture: "mixer",
       namesModels: true,
     },

@@ -8,6 +8,8 @@ import { jsonForScript } from "@/lib/json-script";
 import { currentVersion } from "@/lib/releases";
 import { CountryPrice } from "./country-price";
 import { DownloadButton } from "./download-button";
+import band from "./pictures/band.png";
+import bandLight from "./pictures/band-light.png";
 import dashboard from "./pictures/dashboard.png";
 import dashboardLight from "./pictures/dashboard-light.png";
 import mixer from "./pictures/mixer.png";
@@ -21,6 +23,7 @@ const pictures = {
   dashboard: { dark: dashboard, light: dashboardLight, alt: "The dashboard while a song plays: the source at 440 Hz, the output at 432 Hz, the key, the chords of each bar, the tempo and the spectrum" },
   mixer: { dark: mixer, light: mixerLight, alt: "The mixer with a strip for each app, and the AI Mixer with faders for vocals, drums, bass, guitar and piano" },
   sing: { dark: sing, light: singLight, alt: "The Sing page: the words with the one being sung lit up, the notes to hit with “Perfect!” above them, ten in a row, and faders for the song’s vocals and the microphone" },
+  band: { dark: band, light: bandLight, alt: "An instrumental on the Sing page: a cartoon band of saxophone, guitar, drums, bass and keyboard on a stage with lights and a crowd, and the words “Singing in 30”" },
   songs: { dark: songs, light: songsLight, alt: "A song’s chords, bar by bar, with its key, tuning and tempo, and how each time it was sung went" },
 };
 type Picture = keyof typeof pictures;
@@ -32,9 +35,10 @@ export interface Pitch {
   share: string;
   title: React.ReactNode;
   intro: string;
-  picture: Picture;
-  /** The film of someone singing: in place of the first picture, or further down in a section of its own. */
-  film: "first" | { title: string; text: string };
+  /** The first thing to see. */
+  film: keyof typeof films;
+  /** The film of someone singing, further down in a section of its own. */
+  singing?: { title: string; text: string };
   demo: { title: string; text: string; player: React.ReactNode; credit: string };
   promises: [string, string][];
   /** Each with a picture. The first of them is on a band of its own. */
@@ -44,28 +48,41 @@ export interface Pitch {
   other: { path: string; title: string; text: string };
 }
 
+const films = {
+  tuning: {
+    file: "tuning.mp4", poster: "tuning-film.jpg", seconds: 40, name: "InziteAudio: your music at 432 Hz",
+    text: "The converter is switched on, off and on again: 440 Hz becomes 432 Hz. Then the mixer, and the AI Mixer takes out the singer.",
+    credit: "Filmed in InziteAudio. The sound is what you would hear. The song was made with AI.",
+  },
+  karaoke: {
+    file: "karaoke.mp4", poster: "karaoke-film.jpg", seconds: 32, name: "Karaoke with InziteAudio",
+    text: "The words light up as they are sung, the singer is faded out of the song, and someone takes over at the microphone and gets a score.",
+    credit: "Filmed in InziteAudio. The song and its voice were made with AI, and so was the singing at the microphone.",
+  },
+};
+
 /** Loads nothing but its picture until it is played. */
-function Film() {
+function Film({ film: { file, poster, text, credit } }: { film: (typeof films)[keyof typeof films] }) {
   return (
     <figure>
-      <video controls playsInline preload="none" poster="/apps/inziteaudio/karaoke-film.jpg" width={1920} height={1080} aria-label="A film of 33 seconds: someone sings “Paper Lanterns” in full screen and gets five stars"
+      <video controls playsInline preload="none" poster={`/apps/inziteaudio/${poster}`} width={1920} height={1080} aria-label={`A film. ${text}`}
         className="block h-auto w-full rounded-xl bg-black shadow-2xl shadow-(color:--ia-shadow) ring-1 ring-(--ia-line-strong)">
-        <source src="/apps/inziteaudio/karaoke.mp4" type="video/mp4" />
+        <source src={`/apps/inziteaudio/${file}`} type="video/mp4" />
       </video>
-      <figcaption className="mt-3 text-sm leading-relaxed text-(--ia-faint)">Filmed in InziteAudio, in full screen. The song and its voice were made with AI, and so was the singing at the microphone.</figcaption>
+      <figcaption className="mt-3 text-sm leading-relaxed text-(--ia-faint)">{credit}</figcaption>
     </figure>
   );
 }
 
 /** The app as it looks on a dark or a light Mac, like the page. The one that isn't shown isn't loaded. */
-function Window({ dark, light, alt, isFirst = false, sizes }: { dark: StaticImageData; light: StaticImageData; alt: string; isFirst?: boolean; sizes: string }) {
+function Window({ dark, light, alt, sizes }: { dark: StaticImageData; light: StaticImageData; alt: string; sizes: string }) {
   return (
     <div className="overflow-hidden rounded-xl bg-(--ia-window) shadow-2xl shadow-(color:--ia-shadow) ring-1 ring-(--ia-line-strong)">
       <div aria-hidden className="flex h-7 items-center gap-1.5 px-3">
         <i className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" /><i className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" /><i className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
       </div>
-      <Image src={dark} alt={alt} fetchPriority={isFirst ? "high" : "auto"} sizes={sizes} className="ia-dark h-auto w-full" />
-      <Image src={light} alt={alt} fetchPriority={isFirst ? "high" : "auto"} sizes={sizes} className="ia-light h-auto w-full" />
+      <Image src={dark} alt={alt} sizes={sizes} className="ia-dark h-auto w-full" />
+      <Image src={light} alt={alt} sizes={sizes} className="ia-light h-auto w-full" />
     </div>
   );
 }
@@ -112,6 +129,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
   const price = app.pricePence === null ? null : (app.pricePence / 100).toFixed(2);
   const questions = [...pitch.questions, ...shared], page = appUrl(app) + pitch.path, file = (name: string) => new URL(`/apps/${app.slug}/${name}`, page).href;
   const publisher = { "@type": "Organization", name: "Inzite Ltd", url: "https://inzite.com" };
+  const shown = [films[pitch.film], ...(pitch.singing ? [films.karaoke] : [])];
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
@@ -136,7 +154,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
           },
         }),
       },
-      { "@type": "VideoObject", name: "Karaoke with InziteAudio", description: "Live lyrics, notes to hit and a score in full screen on a Mac", thumbnailUrl: file("karaoke-film.jpg"), contentUrl: file("karaoke.mp4"), uploadDate: "2027-01-02", duration: "PT33S" },
+      ...shown.map(({ file: film, poster, seconds, name, text }) => ({ "@type": "VideoObject", name, description: text, thumbnailUrl: file(poster), contentUrl: file(film), uploadDate: "2027-01-02", duration: `PT${seconds}S` })),
       { "@type": "FAQPage", mainEntity: questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
     ],
   };
@@ -154,7 +172,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
             <a href="#first-opening" className="underline underline-offset-2 hover:text-(--ia-text)">Opening it the first time takes one extra step</a>
           </p>
         </div>
-        <div className="mt-14">{pitch.film === "first" ? <Film /> : <Window {...pictures[pitch.picture]} isFirst sizes="(min-width: 1152px) 1112px, 95vw" />}</div>
+        <div className="mt-14"><Film film={films[pitch.film]} /></div>
       </section>
 
       <section id="demo" className="scroll-mt-8 bg-(--ia-band)">
@@ -170,11 +188,11 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
         </div>
       </section>
 
-      {pitch.film !== "first" && (
+      {pitch.singing && (
         <section id="film" className="mx-auto max-w-6xl scroll-mt-8 px-5 pt-24">
-          <h2 className="text-balance text-4xl font-bold tracking-tight">{pitch.film.title}</h2>
-          <p className="mb-10 mt-5 max-w-2xl text-lg leading-relaxed text-(--ia-soft)">{pitch.film.text} <Link href={`${home}/karaoke`} className="text-(--ia-accent) underline underline-offset-4">More about singing</Link></p>
-          <Film />
+          <h2 className="text-balance text-4xl font-bold tracking-tight">{pitch.singing.title}</h2>
+          <p className="mb-10 mt-5 max-w-2xl text-lg leading-relaxed text-(--ia-soft)">{pitch.singing.text} <Link href={`${home}/karaoke`} className="text-(--ia-accent) underline underline-offset-4">More about singing</Link></p>
+          <Film film={films.karaoke} />
         </section>
       )}
 

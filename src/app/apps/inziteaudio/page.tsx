@@ -18,8 +18,8 @@ const pitch: Pitch = {
   share: "share-tuning.jpg",
   title: <>Your music, retuned to <span className="whitespace-nowrap text-(--ia-accent)">432 Hz</span>. Live.</>,
   intro: "InziteAudio sits between your apps and your speakers and gently lowers the pitch of whatever is playing. Spotify, Safari, your own files. Same song, same speed, new tuning.",
-  picture: "dashboard",
-  film: { title: "New: sing along", text: "The words light up as they are sung, the notes come towards you, and at the end there is a score. It works with the songs you already play in Spotify or Apple Music." },
+  film: "tuning",
+  singing: { title: "New: sing along", text: "The words light up as they are sung, the notes come towards you, and at the end there is a score. It works with the songs you already play in Spotify or Apple Music." },
   demo: {
     title: "Hear the difference",
     text: "One song at two tunings. Press play, then switch while it plays. It is a small step, 32 hundredths of a semitone. See if you can hear it.",
