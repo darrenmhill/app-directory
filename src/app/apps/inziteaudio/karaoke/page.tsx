@@ -36,7 +36,7 @@ const pitch: Pitch = {
       title: "Words, notes and a score",
       text: "InziteAudio listens to the song and writes the words down as it plays. Each lights up when it is sung, and the notes come towards you on their own lines. Hit them and they light up too.",
       more: ["See yourself get better", "At the end you see how much was in tune and on time. Every performance is kept with its song, so you can watch your score climb."],
-      note: "New and experimental: switch it on in Settings. Lyrics need macOS 26 or later. The notes and the score need one of the free AI models. Words are worked out by listening, so some will be wrong. Double-click one to correct it, and it stays right.",
+      note: "Switch it on in Settings, under Sing. Lyrics need macOS 26 or later. The notes and the score need one of the free AI models. Words are worked out by listening, so some will be wrong. Double-click one to correct it, and it stays right.",
       picture: "sing",
     },
     {
@@ -74,7 +74,7 @@ const pitch: Pitch = {
     ["Shortcuts", "Keyboard shortcuts that work in every app, and links for Apple Shortcuts."],
   ],
   questions: [
-    ["Does it show the lyrics?", "Yes, as a new and experimental part. It writes them down by listening, on your Mac, for songs in Spotify and Apple Music. They need macOS 26 or later. Some words will be wrong, and you can correct them. A song gets better each time it is played."],
+    ["Does it show the lyrics?", "Yes. It writes them down by listening, on your Mac, for songs in Spotify and Apple Music. They need macOS 26 or later. Some words will be wrong, and you can correct them. A song gets better each time it is played."],
     ["Does it need a microphone?", "Only for the score and to hear yourself through the speakers or headphones. Use headphones, so that the microphone hears you and not the song. It is off until you turn it on, and your voice is never saved or sent anywhere. Without one, just sing out loud."],
     ["Will the singer be gone completely?", "Often nearly, sometimes not. It depends on the song and the model. Strong echo on a voice can leave a trace."],
     ["May I use it in public?", "Your music service’s terms and the rights in each song still apply. InziteAudio doesn’t change those."],

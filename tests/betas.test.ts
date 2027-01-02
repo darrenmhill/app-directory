@@ -99,6 +99,15 @@ test("long notes of a beta still fit in what the app shows", async () => {
   assert.match(notes, /^Beta version\.\na/);
 });
 
+test("a beta says so once, and a version for everyone not at all", async () => {
+  const { proof } = await mac(true), before = await prisma.release.findUniqueOrThrow({ where: { id: ids[beta] } });
+  await prisma.release.update({ where: { id: ids[beta] }, data: { customNotes: "", notes: "Beta version.\n- New" } });
+  assert.equal((await offered(proof)).notes, "Beta version.\n- New");
+  await prisma.release.update({ where: { id: ids[beta] }, data: { isBeta: false, isPublished: true } });
+  assert.equal((await offered(proof)).notes, "- New");
+  await prisma.release.update({ where: { id: ids[beta] }, data: { isBeta: true, isPublished: false, customNotes: before.customNotes, notes: before.notes } });
+});
+
 test("a release goes from beta to everyone, and withdrawing takes it from both", async () => {
   assert.equal(await patchRelease(beta, { isPublished: true }), 200);
   assert.deepEqual(await state(beta), { isPublished: true, isBeta: false });

@@ -77,7 +77,7 @@ const specs: [string, string][] = [
   ["Delay", "About 0.11 s. A shorter one for video, about half as long, can be chosen for each app."],
   ["Works with", "Any app that plays sound through macOS. Song names, song changes, play buttons and live lyrics: Spotify and Apple Music."],
   ["AI Mixer", "macOS’s own voice separation is built in. Bigger models by other people are a separate, free download."],
-  ["Singing", "Experimental, and switched on in Settings. Live lyrics need macOS 26 or later and Apple’s free language model. The notes, the score and the instruments need one of the AI models for the AI Mixer."],
+  ["Singing", "Switched on in Settings. Live lyrics need macOS 26 or later and Apple’s free language model. The notes, the score and the instruments need one of the AI models for the AI Mixer."],
   ["Detection", "Tuning, key, tempo, time signature and chords, live. These are estimates and can be wrong."],
   ["Mixer", "For each app and the master: volume, mute, ten-band equaliser, filters, balance, stereo width, limiter. Solo, scenes and undo."],
   ["Files", "Reads the audio formats macOS reads. Saves Apple Lossless, with titles and artwork, or WAV."],

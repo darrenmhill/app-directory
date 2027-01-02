@@ -15,7 +15,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const latest = app && (await newestRelease(app.slug, undefined, getsBetas));
   const needsLicence = !!latest && latest.build > app.lastOpenBuild && !mayUpdate;
   const newest = needsLicence ? await newestRelease(app.slug, app.lastOpenBuild) : latest;
-  const notes = newest?.isBeta ? `Beta version.\n${newest.customNotes || newest.notes}`.slice(0, 1000).trim() : newest?.customNotes || null;
+  // Signed notes may begin with it, and stay as they are when the beta becomes the version for everyone.
+  const plain = (newest?.customNotes || newest?.notes || "").replace(/^Beta version\.\s*/, "");
+  const notes = newest?.isBeta ? `Beta version.\n${plain}`.slice(0, 1000).trim() : newest && (newest.customNotes || plain !== newest.notes) ? plain || null : null;
   return NextResponse.json(
     { manifest: newest?.manifest ?? null, build: newest?.build ?? null, notes, needsLicence },
     { headers: { "Cache-Control": "no-store" } },
