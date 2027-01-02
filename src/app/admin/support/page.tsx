@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
-interface Message { id: string; app: string; kind: string; email: string; name: string; text: string; appVersion: string; system: string; status: string; note: string; createdAt: string }
+interface Message { id: string; app: string; kind: string; email: string; name: string; text: string; appVersion: string; system: string; status: string; note: string; createdAt: string; details: { size: number } | null }
 
 const states = [["open", "Open"], ["answered", "Answered"], ["closed", "Closed"], ["", "All"]] as const;
 const kinds: Record<string, [string, string]> = { support: ["Support", "bg-blue-100 text-blue-800"], problem: ["Problem", "bg-red-100 text-red-700"], feedback: ["Feedback", "bg-teal-100 text-teal-800"] };
@@ -67,6 +67,7 @@ export default function MessagesPage() {
           </label>
           <div className="mt-3 flex flex-wrap gap-2">
             {m.email && <a className={small} href={`mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(`Your message about ${apps[m.app]?.name ?? m.app}`)}`}>Write to {m.email}</a>}
+            {m.details && <a className={small} href={`/api/admin/support/${m.id}/details`} download>Technical details ({Math.max(1, Math.round(m.details.size / 1024))} KB)</a>}
             {m.status !== "answered" && <button className={small} onClick={() => change(m, "PATCH", { status: "answered" })}>Mark answered</button>}
             {m.status !== "closed" && <button className={small} onClick={() => change(m, "PATCH", { status: "closed" })}>Close</button>}
             {m.status !== "open" && <button className={small} onClick={() => change(m, "PATCH", { status: "open" })}>Open again</button>}

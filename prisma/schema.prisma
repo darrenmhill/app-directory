@@ -271,8 +271,20 @@ model Message {
   note       String   @default("")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  details    MessageDetails?
 
   @@index([status, createdAt])
+}
+
+// What an app added to a problem report: plain text, deleted after 90 days.
+model MessageDetails {
+  messageId String   @id
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  text      String
+  size      Int
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 // A version of an app, for the download button and for updates.
