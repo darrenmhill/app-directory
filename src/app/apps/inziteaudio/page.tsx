@@ -19,6 +19,7 @@ const pitch: Pitch = {
   title: <>Your music, retuned to <span className="whitespace-nowrap text-(--ia-accent)">432 Hz</span>. Live.</>,
   intro: "InziteAudio sits between your apps and your speakers and gently lowers the pitch of whatever is playing. Spotify, Safari, your own files. Same song, same speed, new tuning.",
   picture: "dashboard",
+  film: { title: "New: sing along", text: "The words light up as they are sung, the notes come towards you, and at the end there is a score. It works with the songs you already play in Spotify or Apple Music." },
   demo: {
     title: "Hear the difference",
     text: "One song at two tunings. Press play, then switch while it plays. It is a small step, 32 hundredths of a semitone. See if you can hear it.",
@@ -47,7 +48,7 @@ const pitch: Pitch = {
     },
   ],
   features: [
-    ["Any tuning you like", "432 Hz is the start. Choose any other pitch, a different one for each app, or move the key by up to six semitones."],
+    ["Any tuning you like", "432 Hz is the start. Choose any other pitch, a different one for each app, or move the key by up to six semitones, with or without converting."],
     ["Convert your collection", "Drop in tracks or whole folders. Each track gets one fixed conversion and is saved as a copy beside the original."],
     ["Remembers songs", "A song from Spotify or Apple Music that you have heard before starts in its own tuning at once."],
     ["Compare", "Hear the original at the same loudness, with one click, and judge for yourself."],
@@ -61,7 +62,7 @@ const pitch: Pitch = {
     ["Is 432 Hz better?", "That is for your ears to decide. Some people like the slightly lower, warmer sound. We don’t claim that it does anything for your health."],
     ["Does it change the files or my playlists?", "No. It works on the sound on its way to your speakers. Your own files are only ever copied, never changed."],
   ],
-  other: { path: "/karaoke", title: "Here to sing?", text: "The same app takes the singer out of a song while it plays, and moves the key to suit your voice." },
+  other: { path: "/karaoke", title: "Here to sing?", text: "The same app takes the singer out of a song while it plays, shows the words and scores how you sing." },
 };
 
 export default async function InziteAudioPage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {

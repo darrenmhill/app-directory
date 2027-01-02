@@ -12,13 +12,16 @@ import dashboard from "./pictures/dashboard.png";
 import dashboardLight from "./pictures/dashboard-light.png";
 import mixer from "./pictures/mixer.png";
 import mixerLight from "./pictures/mixer-light.png";
+import sing from "./pictures/sing.png";
+import singLight from "./pictures/sing-light.png";
 import songs from "./pictures/songs.png";
 import songsLight from "./pictures/songs-light.png";
 
 const pictures = {
   dashboard: { dark: dashboard, light: dashboardLight, alt: "The dashboard while a song plays: the source at 440 Hz, the output at 432 Hz, the key, the chords of each bar, the tempo and the spectrum" },
   mixer: { dark: mixer, light: mixerLight, alt: "The mixer with a strip for each app, and the AI Mixer with faders for vocals, drums, bass, guitar and piano" },
-  songs: { dark: songs, light: songsLight, alt: "A song’s chords, bar by bar, with its key, tuning and tempo" },
+  sing: { dark: sing, light: singLight, alt: "The Sing page: the words with the one being sung lit up, the notes to hit with “Perfect!” above them, ten in a row, and faders for the song’s vocals and the microphone" },
+  songs: { dark: songs, light: songsLight, alt: "A song’s chords, bar by bar, with its key, tuning and tempo, and how each time it was sung went" },
 };
 type Picture = keyof typeof pictures;
 
@@ -30,6 +33,8 @@ export interface Pitch {
   title: React.ReactNode;
   intro: string;
   picture: Picture;
+  /** The film of someone singing: in place of the first picture, or further down in a section of its own. */
+  film: "first" | { title: string; text: string };
   demo: { title: string; text: string; player: React.ReactNode; credit: string };
   promises: [string, string][];
   /** Each with a picture. The first of them is on a band of its own. */
@@ -37,6 +42,19 @@ export interface Pitch {
   features: [string, string][];
   questions: [string, string][];
   other: { path: string; title: string; text: string };
+}
+
+/** Loads nothing but its picture until it is played. */
+function Film() {
+  return (
+    <figure>
+      <video controls playsInline preload="none" poster="/apps/inziteaudio/karaoke-film.jpg" width={1920} height={1080} aria-label="A film of 33 seconds: someone sings “Paper Lanterns” in full screen and gets five stars"
+        className="block h-auto w-full rounded-xl bg-black shadow-2xl shadow-(color:--ia-shadow) ring-1 ring-(--ia-line-strong)">
+        <source src="/apps/inziteaudio/karaoke.mp4" type="video/mp4" />
+      </video>
+      <figcaption className="mt-3 text-sm leading-relaxed text-(--ia-faint)">Filmed in InziteAudio, in full screen. The song and its voice were made with AI, and so was the singing at the microphone.</figcaption>
+    </figure>
+  );
 }
 
 /** The app as it looks on a dark or a light Mac, like the page. The one that isn't shown isn't loaded. */
@@ -57,14 +75,15 @@ const specs: [string, string][] = [
   ["System", "macOS 14.2 or later. The AI Mixer’s larger models need macOS 15."],
   ["Memory", "8 GB. For the AI Mixer with larger models we suggest 16 GB."],
   ["Delay", "About 0.11 s. A shorter one for video, about half as long, can be chosen for each app."],
-  ["Works with", "Any app that plays sound through macOS. Song names, song changes and play buttons: Spotify and Apple Music."],
+  ["Works with", "Any app that plays sound through macOS. Song names, song changes, play buttons and live lyrics: Spotify and Apple Music."],
   ["AI Mixer", "macOS’s own voice separation is built in. Bigger models by other people are a separate, free download."],
+  ["Singing", "Experimental, and switched on in Settings. Live lyrics need macOS 26 or later and Apple’s free language model. The notes, the score and the instruments need one of the AI models for the AI Mixer."],
   ["Detection", "Tuning, key, tempo, time signature and chords, live. These are estimates and can be wrong."],
   ["Mixer", "For each app and the master: volume, mute, ten-band equaliser, filters, balance, stereo width, limiter. Solo, scenes and undo."],
   ["Files", "Reads the audio formats macOS reads. Saves Apple Lossless, with titles and artwork, or WAV."],
   ["Updates", "The app looks for a new version once a day and installs it when you click. You can switch that off."],
   ["Appearance", "Light and dark, following your Mac."],
-  ["Permission", "macOS asks once whether InziteAudio may record system audio. It needs that to hear what it converts."],
+  ["Permission", "macOS asks once whether InziteAudio may record system audio. It needs that to hear what it converts. It asks for the microphone only if you turn that on to sing."],
 ];
 
 // Until the app is signed with an Apple developer account.
@@ -117,6 +136,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
           },
         }),
       },
+      { "@type": "VideoObject", name: "Karaoke with InziteAudio", description: "Live lyrics, notes to hit and a score in full screen on a Mac", thumbnailUrl: file("karaoke-film.jpg"), contentUrl: file("karaoke.mp4"), uploadDate: "2027-01-02", duration: "PT33S" },
       { "@type": "FAQPage", mainEntity: questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
     ],
   };
@@ -134,8 +154,7 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
             <a href="#first-opening" className="underline underline-offset-2 hover:text-(--ia-text)">Opening it the first time takes one extra step</a>
           </p>
         </div>
-        <div className="mt-14"><Window {...pictures[pitch.picture]} isFirst sizes="(min-width: 1152px) 1112px, 95vw" /></div>
-        {pitch.picture === "mixer" && <div className="max-w-3xl"><ModelsNotice /></div>}
+        <div className="mt-14">{pitch.film === "first" ? <Film /> : <Window {...pictures[pitch.picture]} isFirst sizes="(min-width: 1152px) 1112px, 95vw" />}</div>
       </section>
 
       <section id="demo" className="scroll-mt-8 bg-(--ia-band)">
@@ -150,6 +169,14 @@ export async function Landing({ pitch, query }: { pitch: Pitch; query?: string }
           </div>
         </div>
       </section>
+
+      {pitch.film !== "first" && (
+        <section id="film" className="mx-auto max-w-6xl scroll-mt-8 px-5 pt-24">
+          <h2 className="text-balance text-4xl font-bold tracking-tight">{pitch.film.title}</h2>
+          <p className="mb-10 mt-5 max-w-2xl text-lg leading-relaxed text-(--ia-soft)">{pitch.film.text} <Link href={`${home}/karaoke`} className="text-(--ia-accent) underline underline-offset-4">More about singing</Link></p>
+          <Film />
+        </section>
+      )}
 
       <section id="features" className="mx-auto max-w-6xl scroll-mt-8 px-5 py-24">
         <div className="grid gap-12 md:grid-cols-3">

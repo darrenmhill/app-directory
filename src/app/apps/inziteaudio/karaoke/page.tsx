@@ -5,11 +5,11 @@ import { landingMetadata } from "../metadata";
 export const generateMetadata = () =>
   landingMetadata({
     title: "InziteAudio: karaoke and vocal remover for Mac, live",
-    about: "Take the vocals out of songs on your Mac while they play, in Spotify, Apple Music or your browser, and change the key to suit your voice.",
+    about: "Take the vocals out of songs on your Mac while they play, sing with live lyrics and notes to hit, and get a score. With the songs you already have in Spotify or Apple Music.",
     path: pitch.path,
     share: pitch.share,
     shareAlt: "InziteAudio: take out the singer, take the mic",
-    keywords: ["karaoke Mac app", "vocal remover Mac", "remove vocals from a song", "Spotify karaoke Mac", "change the key of a song", "stem splitter", "backing tracks"],
+    keywords: ["karaoke Mac app", "vocal remover Mac", "live lyrics Mac", "singing score app", "remove vocals from a song", "Spotify karaoke Mac", "change the key of a song", "stem splitter", "backing tracks"],
   });
 
 /** For those who come to sing or play along. */
@@ -17,8 +17,9 @@ const pitch: Pitch = {
   path: "/karaoke",
   share: "share-karaoke.jpg",
   title: <>Take out the singer. <span className="text-(--ia-accent)">Take the mic.</span></>,
-  intro: "InziteAudio fades the vocals out of the music on your Mac while it plays. No special karaoke versions to hunt for: play a song in Spotify, Apple Music or your browser, pull down one fader, and sing.",
-  picture: "mixer",
+  intro: "InziteAudio fades the vocals out of the music on your Mac while it plays. No special karaoke versions to hunt for: play a song in Spotify, Apple Music or your browser, pull down one fader, and sing. New: live lyrics, the notes to hit, and a score at the end.",
+  picture: "sing",
+  film: "first",
   demo: {
     title: "Your turn to sing",
     text: "Press play, then choose Karaoke. The singing goes and the band plays on. Or pull the voice down halfway, for some company.",
@@ -31,6 +32,13 @@ const pitch: Pitch = {
     ["Smooth enough for a party", "Bring the singer back for the chorus and out again without a gap or a click. The fader moves, the music doesn’t stop."],
   ],
   chapters: [
+    {
+      title: "Words, notes and a score",
+      text: "InziteAudio listens to the song and writes the words down as it plays. Each lights up when it is sung, and the notes come towards you on their own lines. Hit them and they light up too.",
+      more: ["See yourself get better", "At the end you see how much was in tune and on time. Every performance is kept with its song, so you can watch your score climb."],
+      note: "New and experimental: switch it on in Settings. Lyrics need macOS 26 or later. The notes and the score need one of the free AI models. Words are worked out by listening, so some will be wrong. Double-click one to correct it, and it stays right.",
+      picture: "sing",
+    },
     {
       title: "Know what comes next",
       text: "See the key, the tempo and the chords while the song plays, bar by bar, with a light that flashes on the beat. Pick up a guitar and play along. Every song you hear is kept as a chart for the next time.",
@@ -52,6 +60,9 @@ const pitch: Pitch = {
     },
   ],
   features: [
+    ["Your microphone in the mix", "Hear yourself along with the band, with a compressor and reverb of your own. Headphones with a wire work best."],
+    ["Full screen", "Words and notes for the whole room, on a television if you like. The buttons hide until you move the mouse."],
+    ["Instrumental breaks", "While nobody sings, the instruments in the song play along on the screen and count you back in."],
     ["Make backing tracks", "Drop in your own songs or whole folders and save copies without the vocals, or every part as a file of its own."],
     ["Practice mode", "Slow a track down to half speed at the same pitch, and repeat the line that keeps catching you out."],
     ["Hands on the faders", "Link the faders and knobs of a MIDI controller to those on the screen, and run the night like a sound engineer."],
@@ -63,8 +74,8 @@ const pitch: Pitch = {
     ["Shortcuts", "Keyboard shortcuts that work in every app, and links for Apple Shortcuts."],
   ],
   questions: [
-    ["Does it show the lyrics?", "No. Many music apps do, so keep yours open beside it. With an AI model the sound is one to three seconds later than those lyrics. With the voice separation built into macOS it is much closer."],
-    ["Does it need a microphone?", "No, and it doesn’t play yours. Sing out loud in the room, or use your own microphone and speaker."],
+    ["Does it show the lyrics?", "Yes, as a new and experimental part. It writes them down by listening, on your Mac, for songs in Spotify and Apple Music. They need macOS 26 or later. Some words will be wrong, and you can correct them. A song gets better each time it is played."],
+    ["Does it need a microphone?", "Only for the score and to hear yourself through the speakers or headphones. Use headphones, so that the microphone hears you and not the song. It is off until you turn it on, and your voice is never saved or sent anywhere. Without one, just sing out loud."],
     ["Will the singer be gone completely?", "Often nearly, sometimes not. It depends on the song and the model. Strong echo on a voice can leave a trace."],
     ["May I use it in public?", "Your music service’s terms and the rights in each song still apply. InziteAudio doesn’t change those."],
   ],
