@@ -4,6 +4,8 @@ import { after, beforeEach, mock, test } from "node:test";
 import { NextRequest } from "next/server";
 import { PATCH } from "../src/app/api/admin/releases/[id]/route";
 import { GET as list, POST as upload } from "../src/app/api/admin/releases/route";
+import { POST as clean } from "../src/app/api/admin/releases/clean/route";
+import { GET as missing } from "../src/app/api/admin/releases/missing/route";
 import { GET as updateInfo } from "../src/app/api/apps/[slug]/update/route";
 import { addRelease, compareVersions, currentVersion, newestRelease, parseVersion, releaseFile } from "../src/lib/releases";
 import { apps } from "../src/lib/apps";
@@ -203,4 +205,41 @@ test("another website can't upload through the admin's browser", async () => {
   signIn();
   const send = (origin: string) => upload(new NextRequest("https://apps.inzite.com/api/admin/releases", { method: "POST", headers: { origin, host: "apps.inzite.com" }, body: new FormData() }));
   assert.deepEqual([(await send("https://evil.example")).status, (await send("null")).status, (await send("https://apps.inzite.com")).status], [403, 403, 400]);
+});
+
+test("old versions can be removed, but never one that someone is still given", async () => {
+  // 105 is the last one that older copies get without a licence. 120 is out, 130 a beta, and 140 only uploaded.
+  for (const build of [90, 105, 110, 115, 120, 125, 130, 140]) assert.ok("id" in (await addRelease("inziteaudio", disk, update(manifest(build)))));
+  await prisma.release.updateMany({ where: { build: { in: [90, 105, 110, 120] } }, data: { isPublished: true } });
+  await prisma.release.updateMany({ where: { build: { in: [115, 125, 130] } }, data: { isBeta: true } });
+  const ask = () => clean(new NextRequest("https://apps.inzite.com/api/admin/releases/clean", { method: "POST", body: JSON.stringify({ app: "inziteaudio" }) }));
+  assert.equal((await ask()).status, 401);
+  assert.equal(await prisma.release.count(), 8);
+  signIn();
+  const shown: { build: number; isOld: boolean; bytes: number }[] = await (await list()).json();
+  assert.deepEqual(shown.filter((r) => r.isOld).map((r) => r.build), [125, 115, 110, 90]);
+  assert.equal(shown[0].bytes, disk.length + archive.length);
+  assert.deepEqual(await (await ask()).json(), { removed: 4 });
+  assert.deepEqual((await prisma.release.findMany({ orderBy: { build: "asc" }, select: { build: true } })).map((r) => r.build), [105, 120, 130, 140]);
+  assert.deepEqual(await (await ask()).json(), { removed: 0 });
+});
+
+test("without a published version nothing but older betas is old", async () => {
+  for (const build of [110, 115, 120]) await addRelease("inziteaudio", disk, update(manifest(build)));
+  await prisma.release.updateMany({ where: { build: { gt: 110 } }, data: { isBeta: true } });
+  signIn();
+  const shown: { build: number; isOld: boolean }[] = await (await list()).json();
+  assert.deepEqual(shown.filter((r) => r.isOld).map((r) => r.build), [115]);
+});
+
+test("the admin is warned while an app has nothing to download", async () => {
+  assert.equal((await missing()).status, 401);
+  signIn();
+  const names = async () => ((await (await missing()).json()) as { slug: string }[]).map((a) => a.slug);
+  assert.ok((await names()).includes("inziteaudio"));
+  await addRelease("inziteaudio", disk, update(manifest(110)));
+  await prisma.release.updateMany({ data: { isBeta: true } });
+  assert.ok((await names()).includes("inziteaudio"), "a beta is no download for everyone");
+  await prisma.release.updateMany({ data: { isBeta: false, isPublished: true } });
+  assert.ok(!(await names()).includes("inziteaudio"));
 });

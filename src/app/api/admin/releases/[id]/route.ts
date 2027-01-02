@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { giveBackRoom } from "@/lib/releases";
 
 const change = z.union([z.object({ isPublished: z.boolean() }).strict(), z.object({ isBeta: z.boolean() }).strict(), z.object({ customNotes: z.string().trim() }).strict()]);
 
@@ -25,5 +26,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!(await verifyAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { count } = await prisma.release.deleteMany({ where: { id: (await params).id, isPublished: false, isBeta: false } });
+  if (count) await giveBackRoom();
   return count ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Withdraw it first." }, { status: 409 });
 }

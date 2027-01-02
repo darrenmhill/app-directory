@@ -76,6 +76,32 @@ const visible = (withBetas: boolean) => (withBetas ? { OR: [{ isPublished: true 
 export const newestRelease = (app: string, upTo?: number, withBetas = false) =>
   prisma.release.findFirst({ where: { app, ...visible(withBetas), build: { lte: upTo } }, orderBy: { build: "desc" }, omit: { disk: true, archive: true } });
 
+/**
+ * Those that nobody is given any more. Kept are the newest that is out, the newest that copies up to
+ * `lastOpenBuild` get, the newest beta, and whatever was uploaded after the one that is out.
+ */
+export function oldReleases<R extends { build: number; isPublished: boolean; isBeta: boolean }>(all: R[], lastOpenBuild: number): R[] {
+  const newest = (some: R[]) => Math.max(0, ...some.map((r) => r.build));
+  const out = newest(all.filter((r) => r.isPublished)), open = newest(all.filter((r) => r.isPublished && r.build <= lastOpenBuild)), beta = newest(all.filter((r) => r.isBeta));
+  return all.filter((r) => r.build !== open && (r.build < out || (r.isBeta && r.build < beta)));
+}
+
+/** Removes them, and gives their room in the database back. */
+export async function removeOldReleases(app: AppInfo): Promise<number> {
+  const all = await prisma.release.findMany({ where: { app: app.slug }, select: { id: true, build: true, isPublished: true, isBeta: true } });
+  const old = oldReleases(all, app.lastOpenBuild);
+  if (!old.length) return 0;
+  // Only if nothing was published, withdrawn or offered in the meantime.
+  const { count } = await prisma.release.deleteMany({ where: { OR: old.map(({ id, isPublished, isBeta }) => ({ id, isPublished, isBeta })) } });
+  await giveBackRoom();
+  return count;
+}
+
+/** PostgreSQL keeps the room of what was deleted until it is told to. Takes a second or two for so few rows. */
+export async function giveBackRoom() {
+  await prisma.$executeRaw`VACUUM (FULL) "Release"`.catch((e) => console.error("[Releases] Room not given back:", e instanceof Error ? e.message : e));
+}
+
 /** The version people get now: the newest published release's, or the one the app was listed with. */
 export async function currentVersion(app: AppInfo): Promise<string> {
   return (await newestRelease(app.slug))?.version ?? app.version;

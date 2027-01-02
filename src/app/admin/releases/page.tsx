@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apps, licenceApps } from "@/lib/apps";
 import { adminFetch, day } from "@/lib/admin-fetch";
 
-interface Release { id: string; app: string; version: string; build: number; notes: string; customNotes: string; size: number; isPublished: boolean; isBeta: boolean; downloads: number; createdAt: string }
+interface Release { id: string; app: string; version: string; build: number; notes: string; customNotes: string; size: number; isPublished: boolean; isBeta: boolean; isOld: boolean; bytes: number; downloads: number; createdAt: string }
 const small = "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50";
 const input = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800";
 
@@ -40,10 +40,12 @@ export default function ReleasesPage() {
   const [releases, setReleases] = useState<Release[] | null>(null);
   const [error, setError] = useState("");
   const [isSending, setSending] = useState(false);
+  const [isCleaning, setCleaning] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setReleases(await adminFetch<Release[]>("/api/admin/releases"));
+      window.dispatchEvent(new Event("releases-changed"));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -64,6 +66,19 @@ export default function ReleasesPage() {
       setError((e as Error).message);
       return false;
     }
+  }
+
+  async function clean(app: string, old: Release[]) {
+    if (!window.confirm(`Remove ${old.map((r) => r.version).join(", ")} from the site? Nobody is given these any more, and those who have one keep it. They can’t be uploaded again.`)) return;
+    setError("");
+    setCleaning(true);
+    try {
+      await adminFetch("/api/admin/releases/clean", "POST", { app });
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setCleaning(false);
   }
 
   async function add(event: React.FormEvent<HTMLFormElement>) {
@@ -94,6 +109,15 @@ export default function ReleasesPage() {
         <p className="text-sm text-gray-500 sm:col-span-2 lg:col-span-4">scripts/release.sh makes both files. Nobody sees a release until you publish it. “Offer as beta” shows it only to licences with “Give betas” on, under Licences.</p>
       </form>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {licenceApps().map((a) => {
+        const mine = releases?.filter((r) => r.app === a.slug) ?? [], old = mine.filter((r) => r.isOld), size = (some: Release[]) => `${(some.reduce((n, r) => n + r.bytes, 0) / 1e6).toFixed(0)} MB`;
+        return mine.length > 0 && (
+          <div key={a.slug} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-white px-5 py-4 text-sm text-gray-700 shadow-sm">
+            <p className="min-w-0 flex-1 basis-64">{a.name}: {mine.length} {mine.length === 1 ? "version takes" : "versions take"} {size(mine)} on Railway. {old.length ? `${old.length} of them, ${size(old)}, ${old.length === 1 ? "is" : "are"} no longer given to anyone.` : "All are still needed."}</p>
+            {old.length > 0 && <button disabled={isCleaning} className={small} onClick={() => clean(a.slug, old)}>{isCleaning ? "Removing…" : `Remove ${old.length} old ${old.length === 1 ? "version" : "versions"}`}</button>}
+          </div>
+        );
+      })}
       {!releases ? <p className="text-gray-500">Loading…</p> : releases.length === 0 ? <p className="rounded-xl bg-white p-8 text-center text-gray-500 shadow-sm">No releases yet. The page says that the download opens soon.</p> : releases.map((r) => (
         <article key={r.id} className="flex flex-wrap items-start gap-x-6 gap-y-3 rounded-xl bg-white p-5 shadow-sm">
           <div className="min-w-0 flex-1 basis-64">
@@ -103,7 +127,7 @@ export default function ReleasesPage() {
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-medium ${r.isPublished ? "bg-green-100 text-green-700" : r.isBeta ? "bg-indigo-100 text-indigo-700" : "bg-gray-200 text-gray-700"}`}>{r.isPublished ? "Published" : r.isBeta ? "Beta" : "Not published"}</span>
           {r.isPublished
-            ? <button className={small} onClick={() => change(r, "PATCH", { isPublished: false }, "Withdraw it? Those who have it keep it.")}>Withdraw</button>
+            ? <button className={small} onClick={() => change(r, "PATCH", { isPublished: false }, releases?.some((o) => o.id !== r.id && o.app === r.app && o.isPublished) ? "Withdraw it? Those who have it keep it." : "This is the only published version. Withdraw it and nobody can download the app until you publish another. Continue?")}>Withdraw</button>
             : <><button className={small} onClick={() => change(r, "PATCH", { isPublished: true }, `Publish ${r.version}? Every copy of the app will offer it.`)}>Publish</button>{r.isBeta ? <button className={small} onClick={() => change(r, "PATCH", { isBeta: false }, "End this beta? Those who have it keep it.")}>End beta</button> : <><button className={small} onClick={() => change(r, "PATCH", { isBeta: true }, `Offer ${r.version} as a beta? Only licences that get betas see it.`)}>Offer as beta</button><button className={`${small} text-red-700`} onClick={() => change(r, "DELETE", undefined, "Delete this release?")}>Delete</button></>}</>}
           <NotesForm saved={r.customNotes} save={(customNotes) => change(r, "PATCH", { customNotes })} />
         </article>

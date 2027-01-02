@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { NoDownloadWarning } from "@/components/no-download-warning";
 
 export default function AdminLayout({
   children,
@@ -88,7 +89,7 @@ export default function AdminLayout({
           </div>
         </div>
       </nav>
-      <main className="max-w-6xl mx-auto p-4 md:p-6">{children}</main>
+      <main className="max-w-6xl mx-auto p-4 md:p-6"><NoDownloadWarning />{children}</main>
     </div>
   );
 }
