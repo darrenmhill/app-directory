@@ -50,7 +50,7 @@ export const apps: Record<string, AppInfo> = {
     name: "InziteAudio",
     kind: "licence",
     path: "/audio",
-    // host: "audio.inzite.com",
+    host: "audio.inzite.com",
     tagline: "Music on your Mac at 432 Hz, or without the singer",
     version: "1.0.4",
     lastOpenBuild: 105,

@@ -52,7 +52,7 @@ function recorder() {
   return { sent, send: async (to: string, mail: Mail) => void sent.push([to, mail]) };
 }
 type Mail = Parameters<Mailer>[1];
-const token = (mail: Mail) => mail.text.match(/\/audio\/key\/([A-Za-z0-9_-]+)/)![1];
+const token = (mail: Mail) => mail.text.match(/audio\.inzite\.com\/key\/([A-Za-z0-9_-]+)/)![1];
 
 const licence = () => prisma.licence.findUniqueOrThrow({ where: { reference: "sub_1" } });
 /** The revoked notice is sent after the event is answered, so it is waited for. */
@@ -81,7 +81,7 @@ async function assertBought(sent: [string, Mail][]) {
   const [to, mail] = sent[0];
   assert.equal(to, "a@example.com");
   assert.equal(mail.subject, "Your InziteAudio licence");
-  for (const part of ["2 Macs", "1 January 2028", "Help: https://apps.inzite.com/audio/support"]) assert.ok(mail.text.includes(part), part);
+  for (const part of ["2 Macs", "1 January 2028", "Help: https://audio.inzite.com/support"]) assert.ok(mail.text.includes(part), part);
   const { key } = (await spendLink(token(mail)))!;
   assert.ok(key.endsWith(l.keyEnd));
   assert.ok(!`${mail.subject}\n${mail.text}`.includes(key));

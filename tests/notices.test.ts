@@ -42,14 +42,14 @@ beforeEach(async () => {
 });
 after(() => prisma.$disconnect());
 
-const HELP = "\n\nHelp: https://apps.inzite.com/audio/support";
+const HELP = "\n\nHelp: https://audio.inzite.com/support";
 const sell = async () => {
   const { id, key } = await issue({ app: "inziteaudio", email: "a@example.com" });
   return { id, key: key! };
 };
 const stored = (id: string) => prisma.licence.findUniqueOrThrow({ where: { id } });
 const notices = () => prisma.licenceNotice.findMany({ orderBy: { createdAt: "asc" } });
-const token = (text: string) => text.match(/https:\/\/apps\.inzite\.com\/audio\/key\/([A-Za-z0-9_-]+)/)![1];
+const token = (text: string) => text.match(/https:\/\/audio\.inzite\.com\/key\/([A-Za-z0-9_-]+)/)![1];
 function recorder() {
   const sent: { to: string; subject: string; text: string }[] = [];
   const send: Mailer = async (to, mail) => void sent.push({ to, ...mail });
@@ -66,7 +66,7 @@ test("the delivery email has a link that shows the key, and never the key", asyn
   assert.equal(sent.length, 1);
   const [{ to, subject, text }] = sent;
   assert.deepEqual([to, subject], ["a@example.com", "Your InziteAudio licence"]);
-  assert.ok(text.startsWith("Your InziteAudio licence is ready. Open this link to see your key. It works once, within 72 hours:\n\nhttps://apps.inzite.com/audio/key/"));
+  assert.ok(text.startsWith("Your InziteAudio licence is ready. Open this link to see your key. It works once, within 72 hours:\n\nhttps://audio.inzite.com/key/"));
   assert.ok(text.endsWith(HELP));
   assert.ok(!`${subject}\n${text}`.includes(key));
   assert.equal((await spendLink(token(text)))?.key, key);
@@ -154,8 +154,8 @@ test("the mailer sends plain text from Inzite", async () => {
 
 test("the delivery email says what the buyer needs", () => {
   const mail = {
-    appName: "InziteAudio", link: "https://apps.inzite.com/audio/key/abc", maxDevices: 2, renewsAt: new Date("2028-01-01T00:00:00Z"),
-    portalUrl: "https://billing.example.com/p/login", supportUrl: "https://apps.inzite.com/audio/support",
+    appName: "InziteAudio", link: "https://audio.inzite.com/key/abc", maxDevices: 2, renewsAt: new Date("2028-01-01T00:00:00Z"),
+    portalUrl: "https://billing.example.com/p/login", supportUrl: "https://audio.inzite.com/support",
   };
   const { text } = keyEmail(mail);
   for (const part of [mail.link, "2 Macs", "1 January 2028", mail.portalUrl]) assert.ok(text.includes(part), part);

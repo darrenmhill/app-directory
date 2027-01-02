@@ -11,7 +11,7 @@ import { fakeStripe } from "./fake-stripe";
 // These empty the tables, so never where real customers are.
 if (!/_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("DATABASE_URL must name a database that ends with _test");
 
-const token = "t".repeat(43), page = `https://apps.inzite.com/partner/${token}`;
+const token = "t".repeat(43), page = `https://audio.inzite.com/partner/${token}`;
 let id = "";
 beforeEach(async () => {
   mock.restoreAll();

@@ -97,7 +97,7 @@ test("a known address gets one email, with a link for each licence that still wo
   assert.equal(lines.length, 2);
   for (const licence of [one, two]) {
     const end = licence.key.replaceAll("-", "").slice(-5);
-    assert.ok(lines.some((line) => line.startsWith(`InziteAudio, key ending in ${end}: https://apps.inzite.com/audio/key/`)), end);
+    assert.ok(lines.some((line) => line.startsWith(`InziteAudio, key ending in ${end}: https://audio.inzite.com/key/`)), end);
     assert.doesNotMatch(mail.text, new RegExp(licence.key));
   }
   const links = await prisma.keyLink.findMany();

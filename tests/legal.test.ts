@@ -190,8 +190,8 @@ test("the general privacy policy names the company, Stripe and Stripe Tax, and t
 
 test("the InziteAudio pages link the general ones and keep only what is about the app", async () => {
   const terms = await page(AudioTermsPage), privacy = await page(AudioPrivacyPage);
-  links(terms.html, "/terms");
-  links(privacy.html, "/privacy");
+  links(terms.html, "https://apps.inzite.com/terms");
+  links(privacy.html, "https://apps.inzite.com/privacy");
   lacks(terms.text, GENERAL_TERMS);
   lacks(privacy.text, GENERAL_PRIVACY);
   has(terms.text, ["these win for InziteAudio", "Renewal and price", "The most we will pay in total", "accept them at your next download"]);
